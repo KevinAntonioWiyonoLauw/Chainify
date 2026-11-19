@@ -28,29 +28,17 @@ export interface HealthResponse {
   time: string;
 }
 
-export interface ProviderReadiness {
-  issuer: string;
-  reachable: boolean;
-  statusCode?: number;
-  reason?: string;
-}
-
-export interface ReadyResponse {
-  status: string;
-  provider: ProviderReadiness;
-  time: string;
-}
-
 export interface MetaResponse {
   service: string;
   phase: number;
-  issuer: string;
   allowedOrigins: string[];
   fetchAllowlist: string[];
   fetchTimeoutMs: number;
   maxProfileBytes: number;
   /** Upper bound on how many peer indexes one discovery query will read. */
   maxParticipants: number;
+  /** Default participant index URLs the node reads when a query names none. */
+  discoveryDirectory: string[];
   authoritativeStore: string;
   notes: string[];
 }
@@ -94,40 +82,48 @@ export interface PodStatusViewModel {
    ------------------------------------------------------------------------ */
 
 /** One business row read from a peer's public index. */
+/** One item in a peer's index, and one merged result row. */
 export interface DiscoveryEntry {
   /** Resource URL of the full document, when the peer published one. */
   url: string;
   title: string;
-  category: string;
-  location: string;
+  category?: string;
+  location?: string;
   kind: string;
   quantity?: string;
   unit?: string;
   /** The index this row came from: the only reliable provenance the node has. */
-  participant: string;
+  participant?: string;
+  /** The peer's display name, present on merged rows. */
+  peer?: string;
 }
 
 /** One peer index the node tried to read, including the ones that refused. */
 export interface DiscoveryPeer {
-  url: string;
+  /** The index URL as requested; also the peer's identity in this result. */
+  participant: string;
+  /** The parsed index URL (empty when the address was blocked before fetching). */
+  indexUrl: string;
   reachable: boolean;
   webId?: string;
   displayName?: string;
   publishedAt?: string;
-  entries: number;
+  entries: DiscoveryEntry[];
+  fetchedAt?: string;
   statusCode?: number;
   error?: string;
   errorCode?: string;
-  fetchedAt?: string;
+  hiddenFields?: string[];
 }
 
 export interface DiscoveryResponse {
-  query: string;
   peers: DiscoveryPeer[];
   entries: DiscoveryEntry[];
   /** Plain sentences stating what a merged result does and does not mean. */
   notes: string[];
-  fetchedAt: string;
+  /** When the node ran the query. */
+  queriedAt: string;
+  elapsedMs: number;
 }
 
 export type VerificationResult = "pass" | "warn" | "fail" | "unknown";

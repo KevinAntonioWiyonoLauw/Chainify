@@ -38,7 +38,6 @@ func run() error {
 	logger := logging.New(os.Stdout, cfg.LogLevel)
 	logger.Info("starting chainify-api",
 		"addr", cfg.Addr,
-		"issuer", cfg.CSSIssuerURL,
 		"origins", cfg.AllowedOrigins,
 		"fetchAllowlist", cfg.FetchAllowlist,
 	)
@@ -48,10 +47,6 @@ func run() error {
 	prober := pod.NewProber(guard, cfg.FetchTimeout)
 
 	server := httpapi.New(cfg, logger, resolver, prober)
-	// The readiness probe speaks to the same issuer as identity resolution, so it must
-	// use the same transport: a local provider serves https with a certificate the
-	// system store does not know.
-	server.UseProviderTransport(guard.NewTransport(cfg.FetchTimeout))
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

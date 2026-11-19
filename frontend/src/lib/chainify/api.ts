@@ -7,7 +7,6 @@ import type {
   ListingDocumentResponse,
   MetaResponse,
   PodProbeResponse,
-  ReadyResponse,
   VerificationResponse,
 } from "./types";
 
@@ -160,10 +159,6 @@ async function request<T>(
 
 export function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return request<HealthResponse>("/healthz", signal);
-}
-
-export function getReady(signal?: AbortSignal): Promise<ReadyResponse> {
-  return request<ReadyResponse>("/readyz", signal);
 }
 
 export function getMeta(signal?: AbortSignal): Promise<MetaResponse> {

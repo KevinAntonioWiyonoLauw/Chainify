@@ -1,15 +1,11 @@
 package httpapi
 
 import (
-	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -21,24 +17,22 @@ import (
 
 // Server wires dependencies into an http.Handler.
 type Server struct {
-	cfg         config.Config
-	logger      *slog.Logger
-	resolver    *identity.Resolver
-	prober      *pod.Prober
-	probeClient *http.Client
-	listings    *listing.Reader
-	started     time.Time
+	cfg      config.Config
+	logger   *slog.Logger
+	resolver *identity.Resolver
+	prober   *pod.Prober
+	listings *listing.Reader
+	started  time.Time
 }
 
 // New builds a Server from its dependencies.
 func New(cfg config.Config, logger *slog.Logger, resolver *identity.Resolver, prober *pod.Prober) *Server {
 	server := &Server{
-		cfg:         cfg,
-		logger:      logger,
-		resolver:    resolver,
-		prober:      prober,
-		probeClient: &http.Client{Timeout: 2 * time.Second},
-		started:     time.Now().UTC(),
+		cfg:      cfg,
+		logger:   logger,
+		resolver: resolver,
+		prober:   prober,
+		started:  time.Now().UTC(),
 	}
 	// Discovery reuses the guard and transport already built for identity resolution so a
 	// second outbound path cannot bypass the SSRF policy or the TLS trust settings.
@@ -58,20 +52,11 @@ func (s *Server) SetListingReader(reader *listing.Reader) {
 	s.listings = reader
 }
 
-// UseProviderTransport makes /readyz probe the configured issuer through the same
-// transport as identity resolution. Callers that want provider reachability to reflect
-// the node's real TLS trust (a local dev provider uses a self-signed certificate) pass
-// the resolver's transport here; without it the probe uses the default one.
-func (s *Server) UseProviderTransport(roundTripper http.RoundTripper) {
-	s.probeClient = &http.Client{Timeout: 2 * time.Second, Transport: roundTripper}
-}
-
 // Handler returns the fully wrapped routes for this service.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", s.handleHealth)
-	mux.HandleFunc("GET /readyz", s.handleReady)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/identity/resolve", s.handleResolve)
 	mux.HandleFunc("POST /api/identity/resolve", s.handleResolve)
@@ -102,107 +87,19 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleReady reports whether the service can serve traffic, including whether the
-// configured Solid provider answers on the network.
-//
-// Provider reachability is reported as metadata, not as readiness failure: the API can
-// still serve identity resolution for other issuers while the local CSS is restarting.
-func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	probeCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-
-	provider := s.probeProvider(probeCtx)
-	payload := map[string]any{
-		"status":   "ready",
-		"provider": provider,
-		"time":     time.Now().UTC(),
-	}
-	writeJSON(w, http.StatusOK, payload)
-}
-
-// probeProvider asks the configured issuer whether it answers, and says why when it does
-// not. "unreachable" alone is the worst possible answer here: a wrong scheme, a rejected
-// certificate, and a stopped container all look identical, and the operator has to guess
-// which one to fix.
-func (s *Server) probeProvider(ctx context.Context) map[string]any {
-	out := map[string]any{"issuer": s.cfg.CSSIssuerURL, "reachable": false}
-	target, err := s.resolveProviderHost(s.cfg.CSSIssuerURL)
-	if err != nil {
-		out["reason"] = err.Error()
-		return out
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		out["reason"] = "bad_issuer_url"
-		return out
-	}
-	req.Header.Set("Accept", "text/turtle, */*")
-
-	// The probe shares the resolver's transport so both honour the same TLS trust
-	// settings. A bare http.Client falls back to the system root store, which does not
-	// trust the local dev provider's self-signed certificate, and reported a healthy
-	// issuer as "unreachable" while identity resolution worked.
-	client := s.probeClient
-	resp, err := client.Do(req)
-	if err != nil {
-		out["reason"] = "unreachable"
-		out["detail"] = probeFailureDetail(err)
-		return out
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<10))
-		_ = resp.Body.Close()
-	}()
-
-	out["reachable"] = resp.StatusCode < 500
-	out["statusCode"] = resp.StatusCode
-	return out
-}
-
-// probeFailureDetail turns a transport error into the one line an operator can act on.
-func probeFailureDetail(err error) string {
-	var unknownAuthority x509.UnknownAuthorityError
-	if errors.As(err, &unknownAuthority) {
-		return "tls_untrusted_certificate"
-	}
-	var recordHeader tls.RecordHeaderError
-	if errors.As(err, &recordHeader) {
-		return "tls_handshake_rejected: the issuer answered plaintext, so the scheme is probably wrong"
-	}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Err != nil {
-		return urlErr.Err.Error()
-	}
-	return err.Error()
-}
-
-// resolveProviderHost normalises the issuer URL so a missing path does not produce a
-// rootless request.
-func (s *Server) resolveProviderHost(raw string) (string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return "", errors.New("bad_issuer_url")
-	}
-	if parsed.Scheme == "" || parsed.Host == "" {
-		return "", errors.New("bad_issuer_url")
-	}
-	if parsed.Path == "" {
-		parsed.Path = "/"
-	}
-	return parsed.String(), nil
-}
+// handleReady was removed: the node no longer tracks a single local Solid provider.
+// Provider health is the caller's own Pod, probed on demand via /api/pod/probe.
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service":            "chainify-api",
 		"phase":              2,
-		"issuer":             s.cfg.CSSIssuerURL,
 		"allowedOrigins":     s.cfg.AllowedOrigins,
 		"fetchAllowlist":     s.cfg.FetchAllowlist,
 		"fetchTimeoutMs":     s.cfg.FetchTimeout.Milliseconds(),
 		"maxProfileBytes":    s.cfg.MaxProfileBytes,
 		"maxParticipants":    listing.MaxParticipants,
+		"discoveryDirectory": s.cfg.DiscoveryParticipants,
 		"authoritativeStore": "solid-pod",
 		"notes": []string{
 			"This service stores no Pod data and no business catalog.",

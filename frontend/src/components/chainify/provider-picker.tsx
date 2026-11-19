@@ -18,11 +18,22 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/components/ui/alert";
-import { chainifyConfig } from "@/lib/chainify/config";
 import { login } from "@/lib/solid/session";
 
+/**
+ * Public Solid providers a Pod can actually live on. Chainify registers itself with each
+ * dynamically, so the user only needs to know which provider hosts their Pod — not the
+ * exact issuer URL.
+ */
+const PUBLIC_PROVIDERS = [
+  { label: "solidcommunity.net", issuer: "https://solidcommunity.net/" },
+  { label: "Inrupt PodSpaces", issuer: "https://login.inrupt.com/" },
+  { label: "solidweb.org", issuer: "https://solidweb.org/" },
+  { label: "solidweb.me", issuer: "https://solidweb.me/" },
+] as const;
+
 export function ProviderPicker() {
-  const [issuer, setIssuer] = useState(chainifyConfig.solidIssuer);
+  const [issuer, setIssuer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -35,7 +46,7 @@ export function ProviderPicker() {
         throw new Error("Unsupported protocol.");
       }
     } catch {
-      setError("Enter a valid http(s) issuer URL, for example http://localhost:13002/.");
+      setError("Enter a valid http(s) issuer URL, for example https://solidcommunity.net/.");
       return;
     }
     setPending(true);
@@ -80,20 +91,30 @@ export function ProviderPicker() {
           </AlertDescription>
         </Alert>
 
-        <Button
-          type="button"
-          className="w-full"
-          disabled={pending}
-          onClick={() => void startLogin(chainifyConfig.solidIssuer)}
-        >
-          {pending ? "Redirecting…" : "Continue with local CSS provider"}
-        </Button>
-        <p className="-mt-2 break-all text-center font-mono text-mono-micro text-muted-foreground">
-          {chainifyConfig.solidIssuer}
-        </p>
+        <div className="flex flex-col gap-2">
+          <p className="text-caption text-muted-foreground">
+            Choose the provider that hosts your Pod:
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {PUBLIC_PROVIDERS.map((provider) => (
+              <Button
+                key={provider.issuer}
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => void startLogin(provider.issuer)}
+              >
+                {provider.label}
+              </Button>
+            ))}
+          </div>
+          <p className="text-caption text-muted-foreground">
+            Chainify registers itself with the provider automatically; no URL needed.
+          </p>
+        </div>
 
         <form onSubmit={onSubmit} className="flex flex-col gap-2 border-t border-border pt-4">
-          <Label htmlFor="issuer">Or use another Solid-OIDC issuer</Label>
+          <Label htmlFor="issuer">Or enter another Solid-OIDC issuer</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Input
               id="issuer"

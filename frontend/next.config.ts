@@ -27,7 +27,6 @@ const nextConfig: NextConfig = {
     const api = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:13001";
     const target = api.replace(/\/+$/, "");
     return [
-      { source: "/readyz", destination: `${target}/readyz` },
       { source: "/healthz", destination: `${target}/healthz` },
     ];
   },

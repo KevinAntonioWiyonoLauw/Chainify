@@ -207,7 +207,7 @@ export default function Home() {
           <div className="page-shell page-band flex flex-col items-start gap-stack">
             <h2 className="max-w-2xl">Start with your own Pod. Keep what is yours.</h2>
             <p className="max-w-xl text-body-lg text-muted-foreground">
-              Connect a local Community Solid Server, resolve your WebID, and
+              Sign in with your Solid identity provider, resolve your WebID, and
               write your first test resource — all without giving Chainify a
               central copy of your records.
             </p>

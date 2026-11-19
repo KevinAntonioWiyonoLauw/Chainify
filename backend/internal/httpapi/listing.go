@@ -20,6 +20,10 @@ type discoveryRequestBody struct {
 //
 // The node stores nothing. Every result carries the peer it came from and when it was
 // read, so a caller can tell a stale answer from a wrong one.
+//
+// When the caller names no participants, the node falls back to its configured directory
+// (DISCOVERY_PARTICIPANTS). That directory holds addresses only, never listings, so this
+// keeps the "no central catalog" rule: each index is still read live from its Pod.
 func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	if s.listings == nil {
 		writeError(w, r, s.logger, http.StatusServiceUnavailable, "discovery_unavailable",
@@ -33,14 +37,18 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 			"Body must be JSON with a 'participants' array.", "")
 		return
 	}
-	if len(payload.Participants) == 0 {
+	participants := payload.Participants
+	if len(participants) == 0 {
+		participants = s.cfg.DiscoveryParticipants
+	}
+	if len(participants) == 0 {
 		writeError(w, r, s.logger, http.StatusBadRequest, "missing_participants",
-			"Provide at least one participant index URL.", "")
+			"Provide at least one participant index URL, or configure DISCOVERY_PARTICIPANTS on the node.", "")
 		return
 	}
 
 	result := s.listings.Discover(r.Context(), listing.DiscoveryRequest{
-		Participants: payload.Participants,
+		Participants: participants,
 		Query:        payload.Query,
 	})
 	writeJSON(w, http.StatusOK, result)

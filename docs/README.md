@@ -44,7 +44,7 @@ peserta secara langsung, setiap kali, lalu membuang hasilnya.
            │ PUT / GET (DPoP)              │ GET (SSRF guard)
            ▼                               ▼
 ┌────────────────────────────────────────────────────────┐
-│  Pod Solid peserta (Community Solid Server)            │
+│  Pod Solid peserta (provider Solid publik)             │
 │  Profil · Listing · Permintaan · Bukti · RFQ · Inbox   │
 └────────────────────────────────────────────────────────┘
 ```
@@ -65,33 +65,109 @@ untuk setiap URL yang berasal dari pengguna.
 |---|---|---|
 | Web app | <https://localhost:13000> | TLS wajib: Solid-OIDC DPoP butuh secure context |
 | Go API | <http://localhost:13001> | Plain http, diakses lewat proxy same-origin |
-| Provider CSS | <https://localhost:13002> | **TLS saja**; port 13003 adalah upstream plaintext internal |
 
-Akun demo: `alice@example.com` dan `bob@example.com`, password `chainify-demo-2026`.
+Tidak ada provider Solid lokal. Aplikasi masuk ke provider Solid publik (misalnya
+`solidcommunity.net` atau Inrupt PodSpaces) lewat registrasi klien dinamis.
 
 ---
 
 ## 3. Alur pengguna
 
-### 3.1 Masuk dengan identitas Solid
+### 3.1 Peta alur jual-beli (end to end)
 
-Pengguna memasukkan issuer-nya sendiri (misalnya `https://solidcommunity.net/`), atau
-memakai provider lokal yang sudah tersedia.
+Ini ringkasan satu transaksi dari awal sampai bukti. Detail teknis tiap langkah ada di
+sub-bab berikutnya.
 
-1. Browser membuka `/.oidc/auth` di issuer dengan `client_id`, `redirect_uri`,
-   PKCE challenge, dan `prompt=consent`.
-2. Issuer **men-dereference** `client_id` menjadi Client ID Document. Dokumen itu
-   dihasilkan aplikasi di `/id`, diturunkan dari host yang dipakai request.
+**Dua peran.** *Penjual* menawarkan barang; *pembeli* menemukan lalu menghubungi. Satu
+orang bisa jadi keduanya. Semua data tinggal di Pod masing-masing; Chainify hanya
+menghubungkan.
+
+**Apa yang publik vs privat (per item).** Public index sengaja hanya membawa ringkasan.
+Harga, kontak, dan isi dokumen **tidak** ikut:
+
+| Field | Di public index (publik) | Di dokumen listing (privat) |
+|---|---|---|
+| Nama/judul barang | ✅ | ✅ |
+| Kategori | ✅ | ✅ |
+| Lokasi kasar (kabupaten) | ✅ | ✅ |
+| Jumlah & satuan (mis. 500 kg) | ✅ | ✅ |
+| **Harga** | ❌ | ✅ |
+| Deskripsi lengkap, minimum order | ❌ | ✅ |
+| Kontak (email/telepon) | ❌ | ❌ (hanya di profil, tidak pernah publik) |
+| Dokumen penuh | ❌ | ✅ |
+
+Jadi saat pembeli menjelajah Discovery, yang tampil **hanya** yang publik — yaitu baris
+ringkasan dari public index. Untuk harga dan detail, ia harus menghubungi penjual (RFQ).
+
+**Langkah 1 — Penjual menyiapkan tawaran.** Isi profil usaha, tandai profil
+*"Tampilkan di public index"* bila ingin namanya muncul, lalu buat listing per barang
+(nama, kategori, lokasi kasar, jumlah kg, harga di dokumen privat). Listing ber-`visibility`
+**discoverable** ikut masuk public index; yang **private** tidak. Tombol *"Perbarui public
+index"* menulis ulang `chainify/public/index.jsonld` dan memberi izin baca publik.
+
+**Langkah 2 — Pembeli menemukan barang.** Halaman `/discover` membaca public index semua
+peserta yang terdaftar (direktori node + tambahan manual) dan menampilkan kartu per listing:
+nama, kategori, lokasi, jumlah. Hanya entri publik yang muncul.
+
+**Langkah 3 — Pembeli menghubungi penjual (RFQ).** Klik *"Tanya penjual"* pada kartu. Aplikasi
+membuat draf RFQ di Pod pembeli, sudah terisi: barang, jumlah (kg), dan WebID penjual (diambil
+dari `ownerWebId` di public index). Pembeli mengisi jumlah yang diminta dan tawaran harga,
+lalu **mengirim** — dokumen RFQ ditulis ke `inbox/` Pod penjual. Ini "chat" versi Chainify:
+bukan chat realtime terpusat, melainkan pertukaran dokumen antar-Pod.
+
+**Langkah 4 — Penjual menjawab.** Penjual membuka `/inbox`, melihat RFQ masuk, lalu *"Ambil ke
+thread RFQ"*. Di `/rfq` penjual mengisi harga, ongkos kirim, dan total di kolom *"Tawaran
+balik"* / *"Kesepakatan"*, lalu mengirim balik ke inbox pembeli. Negosiasi bisa bolak-balik;
+tiap pihak menyimpan salinannya sendiri.
+
+**Langkah 5 — Sepakat & bukti.** Setelah harga, jumlah, dan ongkir disepakati (mis. 500 kg ×
+Rp 90.000 + ongkir Rp 150.000 = Rp 45.150.000), masing-masing pihak dapat mencatat **bukti**
+(pembelian/pembayaran/penjualan) di `/evidence`. Bukti adalah dokumen klaim di Pod; untuk
+membagikannya ke lawan, WebID penerima dicatat **dan** ACL memberi izin baca.
+
+**Soal "keranjang".** Tidak ada keranjang terpusat, karena tiap item dinegosiasikan di Pod
+penjualnya masing-masing. Padanan keranjang = **daftar thread RFQ** milik pembeli: satu item =
+satu thread. Pembeli bisa menandai beberapa listing lalu membuat satu RFQ per listing; total
+belanja dihitung dari kesepakatan tiap thread, bukan dari satu tabel pusat.
+
+**Batas yang jujur.** "Chat" = pertukaran dokumen RFQ, bukan pesan instan. Mengirim ke inbox
+penjual hanya berhasil bila penjual sudah membuka inbox-nya (izin *append*). Harga tidak pernah
+publik. Provider tanpa WAC membuat berbagi bukti terbatas (dilaporkan apa adanya, bukan
+dianggap sukses).
+
+Contoh ringkas (Kopi Arabika):
+
+```
+Penjual: listing "Kopi Arabika", kategori "Bahan baku non-pangan", Sleman, 500 kg,
+         harga Rp 90.000/kg (privat). discoverable → masuk public index.
+Pembeli: Discovery → lihat "Kopi Arabika · Sleman · 500 kg" → Tanya penjual
+         → RFQ "minta 300 kg, tawar Rp 85.000/kg" → kirim ke inbox penjual.
+Penjual: Inbox → ambil → balas "Rp 88.000/kg, ongkir Rp 120.000" → kirim balik.
+Pembeli: setuju → 300 kg × Rp 88.000 + Rp 120.000 = Rp 26.520.000 → catat bukti.
+```
+
+### 3.2 Masuk dengan identitas Solid
+
+Pengguna memilih salah satu provider publik yang tersedia (misalnya
+`https://solidcommunity.net/` atau Inrupt PodSpaces), atau memasukkan issuer-nya sendiri.
+Tidak ada provider lokal.
+
+1. Browser membuka `/.oidc/auth` di issuer dengan `client_id`, `redirect_uri`, PKCE
+   challenge, dan `prompt=consent`.
+2. `client_id` diperoleh lewat **registrasi klien dinamis** (RFC 7591): aplikasi tidak
+   mengirim `clientId`, sehingga library Inrupt mendaftarkan aplikasi ke provider dan
+   provider memberi `client_id` yang bisa ia jangkau sendiri dari servernya.
 3. Pengguna menyetujui, issuer mengembalikan kode, browser menukarnya menjadi token
    yang terikat ke kunci DPoP.
 4. Sesi disimpan di `localStorage`. Pada kunjungan berikutnya ia dipulihkan diam-diam
    sekali per tab.
 
-Yang perlu dipahami: langkah 2 terjadi **dari server issuer**, bukan dari browser.
-Karena itu `client_id` harus berupa URL yang bisa dijangkau issuer. Provider lokal
-`localhost` bekerja karena issuer juga di mesin yang sama; provider publik tidak.
+Yang perlu dipahami: registrasi (langkah 2) terjadi **dari server issuer**, bukan dari
+browser. Karena itu aplikasi tidak lagi menghosting dokumen Client ID di `localhost`;
+registrasi dinamis membuat provider yang mendaftarkan aplikasi, sehingga login berjalan
+dari origin lokal mana pun.
 
-### 3.2 Menyiapkan Pod
+### 3.3 Menyiapkan Pod
 
 Saat pertama kali menulis, aplikasi membuat struktur container di Pod pengguna:
 
@@ -111,7 +187,7 @@ Pembuatan container aman diulang. Provider yang menolak membuat ulang container
 menjawab `409`, dan provider yang mengabaikan `If-None-Match` menjawab `403` — keduanya
 diterima sebagai "sudah ada" setelah dicek dengan `GET`.
 
-### 3.3 Profil usaha
+### 3.4 Profil usaha
 
 Satu dokumen JSON-LD. Subjeknya adalah WebID pengguna sendiri, jadi pembeli bisa
 mencocokkan dokumen itu ke identitas, bukan ke alamat halaman.
@@ -119,7 +195,7 @@ mencocokkan dokumen itu ke identitas, bukan ke alamat halaman.
 Profil memegang satu keputusan: `discoverable`. Kalau aktif, nama, sektor, dan lokasi
 usaha masuk ke public index.
 
-### 3.4 Listing dan permintaan
+### 3.5 Listing dan permintaan
 
 Setiap listing adalah satu dokumen `schema:Offer` (atau `schema:Demand`), satu file di
 `listings/`. Harga hanya ada di dokumen itu dan **tidak pernah** masuk public index.
@@ -130,7 +206,7 @@ Setiap item punya `visibility`:
 - `discoverable` — ringkasannya masuk public index; dokumen lengkapnya tetap di Pod dan
   tetap butuh akses.
 
-### 3.5 Menerbitkan public index
+### 3.6 Menerbitkan public index
 
 `chainify/public/index.jsonld` ditulis ulang setiap kali ada perubahan listing atau
 profil yang discoverable.
@@ -145,19 +221,29 @@ berbeda:
 
 Yang dibagikan hanya `read`. Harga, kontak, dan isi dokumen lain tidak pernah masuk.
 
-### 3.6 Discovery federasi
+### 3.7 Discovery federasi
 
-Pengguna memasukkan URL index milik peserta lain. API membaca semuanya sekaligus:
+Discovery bersifat **federated**: tidak ada katalog pusat yang menyimpan listing. Node
+membaca **public index** milik tiap peserta, menggabungkannya sekali itu, lalu membuangnya.
 
-- maksimal **24** peserta per query;
-- konkurensi **4**;
-- timeout per permintaan dari konfigurasi;
-- peserta yang gagal dilaporkan satu per satu, tidak menggagalkan yang lain.
+Supaya hasil bisa langsung tampil tanpa menempel URL manual, node punya **direktori
+peserta**: daftar alamat public index (`.../chainify/public/index.jsonld`) yang diisi lewat
+`DISCOVERY_PARTICIPANTS`. Direktori ini hanya berisi **alamat**, bukan listing, jadi prinsip
+"Pod adalah sumber kebenaran" tetap utuh — setiap index tetap dibaca live dari Pod-nya.
+
+Alurnya di halaman `/discover`:
+
+1. Halaman memuat direktori peserta dari `/api/meta` lalu **langsung menjalankan** discovery
+   atas seluruh peserta itu (bisa disaring kata kunci, bisa dimuat ulang).
+2. Pengguna masih bisa menambah peserta lain secara manual; daftar itu disimpan di browser.
+3. Node membaca semua index peserta sekaligus: maksimal **24** peserta per query,
+   konkurensi **4**, timeout per permintaan dari konfigurasi. Peserta yang gagal dilaporkan
+   satu per satu, tidak menggagalkan yang lain.
 
 Hasilnya disertai asal-usul tiap baris: index mana yang mengeluarkannya, kapan dibaca,
 dan status HTTP-nya. API tidak menyimpan hasilnya.
 
-### 3.7 Bukti
+### 3.8 Bukti
 
 Bukti adalah catatan klaim, bukan kredensial terverifikasi. Aplikasi membaca dokumennya
 dan memeriksa strukturnya. Tidak ada pemeriksaan tanda tangan, tidak ada registry
@@ -171,7 +257,7 @@ Berbagi bukti dilakukan dalam dua langkah, dan keduanya perlu:
 Langkah kedua tidak selalu bisa. Provider yang tidak membuka WAC dijawab `unsupported`,
 dan UI menampilkan itu sebagai peringatan, bukan sebagai keberhasilan.
 
-### 3.8 RFQ dan inbox
+### 3.9 RFQ dan inbox
 
 RFQ adalah `schema:Message`. Alurnya dua arah dan tidak memakai mail server:
 
@@ -215,7 +301,6 @@ Dokumen memakai dua kosakata:
 | Method | Path | Kegunaan |
 |---|---|---|
 | GET | `/healthz` | Proses hidup |
-| GET | `/readyz` | Siap melayani, termasuk status provider |
 | GET | `/api/meta` | Konfigurasi yang sedang berlaku dan batasnya |
 | GET/POST | `/api/identity/resolve` | WebID → lokasi storage dan issuer |
 | GET | `/api/pod/probe` | Apakah satu Pod menjawab |
@@ -241,19 +326,21 @@ halaman https tidak memicu mixed content dan tidak perlu preflight CORS.
 | `/login` | Memilih issuer Solid |
 | `/dashboard` | Ringkasan Pod: jumlah listing, bukti, RFQ, status index |
 | `/profile` | Profil usaha, satu dokumen di Pod |
-| `/listings` | Penawaran dan permintaan milik sendiri |
-| `/discover` | Discovery lintas peserta |
-| `/evidence` | Bukti dan kontrol berbagi |
-| `/rfq` | Daftar percakapan |
-| `/inbox` | Dokumen yang dikirim pihak lain ke Pod Anda |
+| `/listings` | Penawaran dan permintaan milik sendiri; atur public/private per item |
+| `/discover` | Jelajah listing publik; tombol **Tanya penjual** membuka RFQ terisi |
+| `/evidence` | Bukti dan kontrol berbagi; bisa diisi otomatis dari thread RFQ |
+| `/rfq` | Daftar percakapan; tombol **Buat bukti transaksi** membuka draf bukti |
+| `/inbox` | Dokumen (RFQ) yang dikirim pihak lain ke Pod Anda |
 | `/pod` | Status akses Pod dan identitas sesi |
+
+Alur antar-halaman (penjual → pembeli → RFQ → bukti) dijelaskan di [§3.1](#31-peta-alur-jual-beli-end-to-end).
 
 ---
 
 ## 7. Menjalankan
 
 ```bash
-make dev            # CSS + API + web, dengan TLS lokal
+make dev            # API + web, dengan TLS lokal
 make test           # tes frontend dan backend
 ```
 
@@ -264,9 +351,8 @@ cd frontend && bunx tsc --noEmit && bunx eslint && bun run test
 cd backend  && go build ./... && go vet ./... && go test ./...
 ```
 
-Butuh sertifikat lokal untuk `localhost` di port 13000 dan 13002. API memuat CA tambahan
-dari `CHAINIFY_EXTRA_CA_FILE` karena provider lokal memakai sertifikat yang tidak ada di
-system store.
+Butuh sertifikat lokal untuk `localhost` di port 13000 (web app). Sertifikat ini
+self-signed; impor ke trust store OS/browser sekali, atau terima peringatannya.
 
 ---
 
@@ -277,9 +363,10 @@ Ini yang perlu diketahui sebelum menilai aplikasi ini.
 **Belum ada validasi DPoP di sisi server.** Token tidak pernah dikirim ke API, dan
 keputusan akses sepenuhnya milik Pod. `/api/meta` menyatakan ini secara eksplisit.
 
-**Login ke provider publik belum bisa dilakukan dari mesin lokal.** Issuer
-men-dereference `client_id` dari servernya sendiri, jadi `https://localhost:13000/id`
-gagal di sana. Ini batas infrastruktur, bukan bug kode: aplikasi butuh origin publik.
+**Login memakai provider Solid publik, lewat registrasi klien dinamis.** Tidak ada
+provider lokal. Aplikasi mendaftarkan dirinya ke provider saat login (RFC 7591), sehingga
+`client_id` bisa dijangkau provider dari servernya sendiri. Batasannya ada di sisi provider:
+tidak semua mendukung WAC, jadi sebagian helper berbagi ACL melaporkan `unsupported`.
 
 **Verifikasi tidak bisa sampai `pass`.** Verdict dipatok pada hasil terlemah. Tidak ada
 jalur yang mengizinkan klaim "dokumen ini benar".

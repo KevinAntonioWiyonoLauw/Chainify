@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   Compass,
   ExternalLink,
+  MessageSquare,
   RefreshCw,
   Search,
   ShieldQuestion,
@@ -17,7 +19,7 @@ import {
   AlertTitle,
 } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -31,17 +33,16 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ChainifyApiError,
+  getMeta,
   queryDiscovery,
   verifyDocument,
 } from "@/lib/chainify/api";
+import { setRfqPrefill } from "@/lib/chainify/handoff";
 import type {
   DiscoveryEntry,
   DiscoveryResponse,
   VerificationResponse,
 } from "@/lib/chainify/types";
-import { useOwner } from "@/lib/chainify/use-owner";
-import { podPaths } from "@/lib/chainify/vocab";
-import { useSolidSession } from "@/lib/solid/use-solid-session";
 
 const PARTICIPANTS_KEY = "chainify.discovery.participants";
 
@@ -53,25 +54,34 @@ function splitLines(value: string): string[] {
 }
 
 /**
- * The participant list is a browser preference, not Pod data: it is who this person
- * chose to ask, and losing it on reload would be an annoyance, not a data loss. It is
- * read once as the initial value rather than written from an effect, so the field is
- * never populated by a state update during render.
+ * The participant set to query: the node's configured directory plus anything this
+ * browser added by hand. Both are just index addresses — no listing is copied here.
  */
-function initialParticipants(storage: string | null): string {
+function mergeParticipants(directory: string[], manual: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of [...directory, ...manual]) {
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Extra participants are a browser preference, not Pod data: who this person chose to ask.
+ * It is read once as the initial value rather than written from an effect.
+ */
+function initialManual(): string {
   if (typeof window === "undefined") return "";
-  const stored = window.localStorage.getItem(PARTICIPANTS_KEY);
-  if (stored && stored.trim().length > 0) return stored;
-  return storage ? podPaths(storage).publicIndex : "";
+  return window.localStorage.getItem(PARTICIPANTS_KEY) ?? "";
 }
 
 export default function DiscoverPage() {
-  const session = useSolidSession();
-  const owner = useOwner(session);
-
-  const [participantsText, setParticipantsText] = useState(() =>
-    initialParticipants(owner.status === "ready" ? owner.storage : null),
-  );
+  // null = the node's directory has not loaded yet; [] = loaded, but empty.
+  const [directory, setDirectory] = useState<string[] | null>(null);
+  const [manualText, setManualText] = useState(initialManual);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<DiscoveryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,30 +91,70 @@ export default function DiscoverPage() {
     null,
   );
 
-  const run = useCallback(async () => {
-    const participants = splitLines(participantsText);
-    if (participants.length === 0) {
-      toast.error("Isi minimal satu URL index peserta.");
-      return;
-    }
-    window.localStorage.setItem(PARTICIPANTS_KEY, participantsText);
-    setRunning(true);
-    setError(null);
-    setVerification(null);
-    try {
-      const response = await queryDiscovery(participants, query.trim());
-      setResult(response);
-    } catch (cause) {
-      setResult(null);
-      setError(
-        cause instanceof ChainifyApiError
-          ? `${cause.message} (${cause.code})`
-          : "Discovery gagal dijalankan.",
-      );
-    } finally {
-      setRunning(false);
-    }
-  }, [participantsText, query]);
+  const autoRan = useRef(false);
+
+  // The node owns the default directory (DISCOVERY_PARTICIPANTS). Read it once.
+  useEffect(() => {
+    const controller = new AbortController();
+    getMeta(controller.signal)
+      .then((meta) => {
+        if (controller.signal.aborted) return;
+        // An older node build may omit the field; never store `undefined`.
+        setDirectory(Array.isArray(meta.discoveryDirectory) ? meta.discoveryDirectory : []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDirectory([]);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const participants = useMemo(
+    () => mergeParticipants(directory ?? [], splitLines(manualText)),
+    [directory, manualText],
+  );
+  // Defensive: never let an unexpected value reach `.length` in the render.
+  const directoryList = directory ?? [];
+  const directoryLoading = directory === null;
+
+  const run = useCallback(
+    async (targets: string[], keyword: string) => {
+      if (targets.length === 0) {
+        toast.error("Belum ada peserta untuk dicari.");
+        return;
+      }
+      setRunning(true);
+      setError(null);
+      setVerification(null);
+      try {
+        const response = await queryDiscovery(targets, keyword.trim());
+        setResult(response);
+      } catch (cause) {
+        setResult(null);
+        setError(
+          cause instanceof ChainifyApiError
+            ? `${cause.message} (${cause.code})`
+            : "Discovery gagal dijalankan.",
+        );
+      } finally {
+        setRunning(false);
+      }
+    },
+    [],
+  );
+
+  // Run once as soon as the directory is known and there is someone to ask. Deferred to a
+  // microtask so the effect body never sets state synchronously (no cascading render).
+  useEffect(() => {
+    if (directory === null || participants.length === 0 || autoRan.current) return;
+    autoRan.current = true;
+    queueMicrotask(() => void run(participants, ""));
+  }, [directory, participants, run]);
+
+  const runManual = () => {
+    autoRan.current = true;
+    window.localStorage.setItem(PARTICIPANTS_KEY, manualText);
+    void run(participants, query);
+  };
 
   const verify = async (entry: DiscoveryEntry) => {
     if (!entry.url) return;
@@ -126,7 +176,27 @@ export default function DiscoverPage() {
   };
 
   const peerName = (url: string) =>
-    result?.peers.find((peer) => peer.url === url)?.displayName ?? url;
+    result?.peers.find((peer) => peer.indexUrl === url || peer.participant === url)
+      ?.displayName ?? url;
+
+  // The seller's WebID comes from the public index's ownerWebId, so the RFQ draft can
+  // be addressed without the buyer typing it.
+  const sellerWebIdFor = (entry: DiscoveryEntry): string =>
+    result?.peers.find((peer) => peer.participant === entry.participant)?.webId ?? "";
+
+  // Carry the chosen listing into the RFQ form. No Pod write here: it just prefills
+  // /rfq so the buyer starts from the item they clicked.
+  const onAskSeller = (entry: DiscoveryEntry) => {
+    setRfqPrefill({
+      listingTitle: entry.title,
+      listingRef: entry.url,
+      counterpartyWebId: sellerWebIdFor(entry),
+      subject: `Permintaan: ${entry.title}`,
+      body: entry.quantity
+        ? `Tertarik ${entry.quantity}${entry.unit ? " " + entry.unit : ""}. Mohon info harga dan ketersediaan.`
+        : "Mohon info harga dan ketersediaan.",
+    });
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -134,140 +204,123 @@ export default function DiscoverPage() {
         <div>
           <h1>Discovery</h1>
           <p className="page-lead mt-1.5">
-            Node membaca public index dari Pod peserta yang Anda sebut, lalu
-            menggabungkannya sekali ini saja. Tidak ada katalog di tengah dan
-            tidak ada hasil yang disimpan.
+            Node membaca public index dari tiap peserta, menggabungkannya sekali
+            ini saja, lalu membuangnya. Tidak ada katalog di tengah dan tidak ada
+            hasil yang disimpan.
           </p>
         </div>
-        {result && (
-          <Badge variant="outline" className="font-normal">
-            {result.entries.length} entri · {result.peers.length} peserta
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {result && (
+            <Badge variant="outline" className="font-normal">
+              {result.entries.length} entri · {result.peers.length} peserta
+            </Badge>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void run(participants, query)}
+            disabled={running || participants.length === 0}
+          >
+            <RefreshCw aria-hidden className={running ? "animate-spin" : undefined} />
+            {running ? "Membaca…" : "Muat ulang"}
+          </Button>
+        </div>
       </div>
 
-      <div className="grid-dashboard">
-        <Card>
-          <CardHeader>
-            <CardTitle>Peserta</CardTitle>
-            <CardDescription>
-              Satu URL public index per baris. Index Anda sendiri sudah diisi
-              dari Pod.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="participants">URL index peserta</Label>
-              <textarea
-                id="participants"
-                className="obsidian-scroll min-h-28 w-full resize-y rounded-control border border-input bg-(--control) p-2.5 font-mono text-mono-caption text-foreground shadow-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                spellCheck={false}
-                value={participantsText}
-                onChange={(event) => setParticipantsText(event.target.value)}
-                placeholder="https://pod.mitra.example/chainify/public/index.jsonld"
-                aria-describedby="participants-help"
-              />
-              <p
-                id="participants-help"
-                className="text-caption text-muted-foreground"
-              >
-                Alamat non-publik ditolak sebelum permintaan keluar. Peserta yang
-                gagal tidak menggagalkan yang lain.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="query">Kata kunci</Label>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Search aria-hidden className="size-4 text-muted-foreground" />
+            Cari di seluruh peserta
+          </CardTitle>
+          <CardDescription>
+            Hasil muncul otomatis dari daftar peserta node. Saring dengan kata
+            kunci, atau tambah peserta lain di bawah.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex flex-1 flex-col gap-2">
+              <Label htmlFor="query">Kata kunci (opsional)</Label>
               <Input
                 id="query"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="kopi"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") runManual();
+                }}
               />
             </div>
+            <Button onClick={runManual} disabled={running || participants.length === 0}>
+              {running ? (
+                <RefreshCw aria-hidden className="animate-spin" />
+              ) : (
+                <Search aria-hidden />
+              )}
+              {running ? "Membaca…" : "Cari"}
+            </Button>
+          </div>
 
-            <div className="action-rail">
-              <Button onClick={() => void run()} disabled={running}>
-                {running ? (
-                  <RefreshCw aria-hidden className="animate-spin" />
+          <details className="group rounded-control border border-border">
+            <summary className="cursor-pointer list-none px-3 py-2 text-caption font-medium text-muted-foreground marker:hidden">
+              Peserta ({participants.length}) · kelola
+            </summary>
+            <div className="flex flex-col gap-3 border-t border-border p-3">
+              <div className="flex flex-col gap-1">
+                <p className="text-caption font-medium">Direktori node</p>
+                {directoryLoading ? (
+                  <Skeleton className="h-4 w-2/3" />
+                ) : directoryList.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">
+                    Node belum punya direktori peserta (DISCOVERY_PARTICIPANTS).
+                  </p>
                 ) : (
-                  <Search aria-hidden />
-                )}
-                {running ? "Membaca…" : "Jalankan discovery"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {verification ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>Pemeriksaan dokumen</CardTitle>
-              <CardDescription className="break-all">
-                {verification.url}
-              </CardDescription>
-              <CardAction>
-                <VerdictBadge verdict={verification.verdict} />
-              </CardAction>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <ul className="flex flex-col">
-                {verification.checks.map((check) => (
-                  <li key={check.id} className="metric-row">
-                    <span className="metric-label">{check.label}</span>
-                    <span className="flex flex-col gap-1">
-                      <Badge
-                        variant={
-                          check.result === "fail"
-                            ? "destructive"
-                            : check.result === "pass"
-                              ? "secondary"
-                              : "outline"
-                        }
-                        className="w-fit font-normal"
+                  <ul className="flex flex-col gap-1">
+                    {directoryList.map((url) => (
+                      <li
+                        key={url}
+                        className="break-all font-mono text-mono-micro text-muted-foreground"
                       >
-                        {check.result}
-                      </Badge>
-                      <span className="text-caption text-muted-foreground">
-                        {check.detail}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="rounded-control border border-border bg-muted p-3">
-                <p className="eyebrow flex items-center gap-1.5">
-                  <ShieldQuestion aria-hidden className="size-3" />
-                  Batas pemeriksaan
-                </p>
-                <ul className="mt-2 flex flex-col gap-1 text-caption text-muted-foreground">
-                  {verification.limits.map((limit) => (
-                    <li key={limit}>{limit}</li>
-                  ))}
-                </ul>
+                        {url}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card className="bg-transparent">
-            <CardHeader>
-              <CardTitle>Cara membaca hasil</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3 text-body text-muted-foreground">
-              <p>
-                Setiap baris menyebut peserta asalnya. Kalau dua peserta menulis
-                judul yang sama, keduanya tampil: Chainify tidak menggabungkan
-                dua klaim menjadi satu.
-              </p>
-              <p>
-                Pemeriksaan hanya membaca bentuk dokumen. Lolos pemeriksaan
-                berarti dokumennya rapi, bukan bahwa usaha itu benar-benar ada.
-              </p>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <Label htmlFor="participants">Tambah peserta (URL public index, satu per baris)</Label>
+                <textarea
+                  id="participants"
+                  className="obsidian-scroll min-h-24 w-full resize-y rounded-control border border-input bg-(--control) p-2.5 font-mono text-mono-caption text-foreground shadow-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  spellCheck={false}
+                  value={manualText}
+                  onChange={(event) => setManualText(event.target.value)}
+                  placeholder="https://pod.mitra.example/chainify/public/index.jsonld"
+                  aria-describedby="participants-help"
+                />
+                <p id="participants-help" className="text-caption text-muted-foreground">
+                  Harus URL <span className="font-mono">.../chainify/public/index.jsonld</span>,
+                  bukan profil atau dokumen listing. Disimpan di browser ini saja; alamat
+                  non-publik ditolak sebelum permintaan keluar, dan peserta yang gagal
+                  tidak menggagalkan yang lain.
+                </p>
+                {splitLines(manualText).length > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-fit"
+                    onClick={() => setManualText("")}
+                  >
+                    Hapus semua peserta manual
+                  </Button>
+                )}
+              </div>
+            </div>
+          </details>
+        </CardContent>
+      </Card>
 
       {error && (
         <Alert>
@@ -286,25 +339,84 @@ export default function DiscoverPage() {
         </div>
       )}
 
+      {!running && !result && !error && participants.length === 0 && !directoryLoading && (
+        <EmptyState
+          icon={Compass}
+          title="Belum ada peserta"
+          description="Node ini belum dikonfigurasi dengan direktori peserta. Tambahkan URL public index di bagian Peserta, atau minta admin mengisi DISCOVERY_PARTICIPANTS di node."
+        />
+      )}
+
+      {verification && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Pemeriksaan dokumen</CardTitle>
+            <CardDescription className="break-all">
+              {verification.url}
+            </CardDescription>
+            <CardAction>
+              <VerdictBadge verdict={verification.verdict} />
+            </CardAction>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <ul className="flex flex-col">
+              {verification.checks.map((check) => (
+                <li key={check.id} className="metric-row">
+                  <span className="metric-label">{check.label}</span>
+                  <span className="flex flex-col gap-1">
+                    <Badge
+                      variant={
+                        check.result === "fail"
+                          ? "destructive"
+                          : check.result === "pass"
+                            ? "secondary"
+                            : "outline"
+                      }
+                      className="w-fit font-normal"
+                    >
+                      {check.result}
+                    </Badge>
+                    <span className="text-caption text-muted-foreground">
+                      {check.detail}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="rounded-control border border-border bg-muted p-3">
+              <p className="eyebrow flex items-center gap-1.5">
+                <ShieldQuestion aria-hidden className="size-3" />
+                Batas pemeriksaan
+              </p>
+              <ul className="mt-2 flex flex-col gap-1 text-caption text-muted-foreground">
+                {verification.limits.map((limit) => (
+                  <li key={limit}>{limit}</li>
+                ))}
+              </ul>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {!running && result && (
         <>
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Status peserta</h2>
               <span className="text-caption text-muted-foreground">
-                Dibaca {new Date(result.fetchedAt).toLocaleString("id-ID")}
+                Dibaca {new Date(result.queriedAt).toLocaleString("id-ID")}
               </span>
             </div>
             <div className="grid-cards">
               {result.peers.map((peer) => (
-                <div key={peer.url} className="surface-quiet">
+                <div key={peer.participant} className="surface-quiet">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-body font-medium">
                         {peer.displayName || "Tanpa nama"}
                       </p>
                       <p className="mt-1 break-all font-mono text-mono-micro text-muted-foreground">
-                        {peer.url}
+                        {peer.indexUrl || peer.participant}
                       </p>
                     </div>
                     <Badge
@@ -322,16 +434,24 @@ export default function DiscoverPage() {
                   </div>
                   {peer.reachable ? (
                     <p className="mt-3 text-caption text-muted-foreground">
-                      {peer.entries} entri
+                      {peer.entries.length} entri
                       {peer.publishedAt
                         ? ` · index dibuat ${new Date(peer.publishedAt).toLocaleDateString("id-ID")}`
                         : ""}
                     </p>
                   ) : (
-                    <p className="mt-3 text-caption text-muted-foreground">
-                      {peer.error || "Index tidak dapat dibaca."}
-                      {peer.errorCode ? ` (${peer.errorCode})` : ""}
-                    </p>
+                    <div className="mt-3 flex flex-col gap-1">
+                      <p className="text-caption text-muted-foreground">
+                        {peer.error || "Index tidak dapat dibaca."}
+                        {peer.errorCode ? ` (${peer.errorCode})` : ""}
+                      </p>
+                      {!peer.participant.includes("/public/index") && (
+                        <p className="text-caption text-muted-foreground/80">
+                          Peserta harus URL public index (.../chainify/public/index.jsonld),
+                          bukan profil atau dokumen listing.
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}
@@ -365,7 +485,11 @@ export default function DiscoverPage() {
                               ? "Penawaran"
                               : entry.kind === "demand"
                                 ? "Permintaan"
-                                : entry.kind}
+                                : entry.kind === "listing"
+                                  ? "Listing"
+                                  : entry.kind === "profile"
+                                    ? "Profil"
+                                    : entry.kind}
                           </Badge>
                         )}
                         {entry.quantity && (
@@ -378,11 +502,19 @@ export default function DiscoverPage() {
                       <p className="text-caption text-muted-foreground">
                         Dari{" "}
                         <span className="text-foreground">
-                          {peerName(entry.participant)}
+                          {entry.peer ?? peerName(entry.participant ?? "")}
                         </span>
                       </p>
 
                       <div className="action-rail">
+                        <Link
+                          href="/rfq"
+                          onClick={() => onAskSeller(entry)}
+                          className={buttonVariants({ size: "sm" })}
+                        >
+                          <MessageSquare aria-hidden />
+                          Tanya penjual
+                        </Link>
                         <Button
                           size="sm"
                           variant="outline"
@@ -426,14 +558,6 @@ export default function DiscoverPage() {
             </ul>
           </div>
         </>
-      )}
-
-      {!running && !result && !error && (
-        <EmptyState
-          icon={Compass}
-          title="Belum ada hasil"
-          description="Discovery berjalan saat Anda menekan tombolnya. Hasil tidak disimpan, jadi membuka halaman ini lagi berarti bertanya sekali lagi."
-        />
       )}
     </div>
   );

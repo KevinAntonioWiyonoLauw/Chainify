@@ -30,9 +30,9 @@ cd frontend && bun run test
 cd backend && go build ./... && go vet ./... && go test ./...
 ```
 
-Web ada di <https://localhost:13000>, API di <http://localhost:13001>, provider CSS di
-<https://localhost:13002>. Akun demo: `alice@example.com` dan `bob@example.com`,
-password `chainify-demo-2026`.
+Web ada di <https://localhost:13000>, API di <http://localhost:13001>. Login memakai
+provider Solid publik (misalnya `solidcommunity.net`) lewat registrasi klien dinamis;
+tidak ada provider lokal.
 
 ## Tingkat kesulitan
 

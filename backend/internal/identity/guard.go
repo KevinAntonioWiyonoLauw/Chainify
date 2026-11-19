@@ -22,7 +22,7 @@ import (
 //  3. The host must match the configured allowlist, otherwise it is refused outright.
 //     Discovery is not an arbitrary URL-fetching service; the allowlist is the boundary.
 //  4. Every resolved IP is checked against loopback/private/link-local/multicast ranges
-//     unless the host was explicitly allowlisted (the local Community Solid Server case).
+//     unless the host was explicitly allowlisted (a deliberately named internal host).
 //
 // Redirects are re-validated per hop by the caller (see Resolver), so a public host
 // cannot bounce the request into an internal network.
@@ -160,8 +160,8 @@ func (g *Guard) Check(ctx context.Context, raw string) (*url.URL, error) {
 		return nil, ErrBlockedHost
 	}
 
-	// An explicitly allowlisted host is trusted to live where the operator put it.
-	// That is what makes a local Community Solid Server reachable in development.
+	// An explicitly allowlisted host is trusted to live where the operator put it, so a
+	// deliberately named internal host stays reachable without weakening the public path.
 	if explicit {
 		return parsed, nil
 	}

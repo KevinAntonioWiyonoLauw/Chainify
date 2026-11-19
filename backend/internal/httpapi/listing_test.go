@@ -77,6 +77,28 @@ func TestDiscoveryRequiresParticipants(t *testing.T) {
 	}
 }
 
+// With no participants in the body, the node falls back to its configured directory.
+func TestDiscoveryFallsBackToConfiguredDirectory(t *testing.T) {
+	server := newServerWithListing(t, map[string]string{
+		"https://a.example/index.jsonld": routeIndex,
+	})
+	server.cfg.DiscoveryParticipants = []string{"https://a.example/index.jsonld"}
+
+	rec := postJSON(t, server, "/api/discovery/query", `{"participants":[]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	if err := decodeInto(t, rec, &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(payload.Entries) != 1 || payload.Entries[0]["title"] != "Kopi Arabika" {
+		t.Fatalf("entries = %#v, want the directory index's one entry", payload.Entries)
+	}
+}
+
 func TestDiscoveryReturnsMergedEntries(t *testing.T) {
 	server := newServerWithListing(t, map[string]string{
 		"https://a.example/index.jsonld": routeIndex,

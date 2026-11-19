@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { takeEvidencePrefill } from "@/lib/chainify/handoff";
 import {
   deleteEvidence,
   describeSkipped,
@@ -147,6 +148,23 @@ export default function EvidencePage() {
   const evidence = value?.evidence ?? [];
   const skipped = describeSkipped(value?.skipped ?? []);
   const missingContainer = error instanceof PodError && error.kind === "not_found";
+
+  // Prefill from an RFQ ("Buat bukti transaksi"): open a draft seeded with the agreed
+  // terms. Read once on mount; the hand-off clears itself. Deferred to a microtask so the
+  // effect body never sets state synchronously (no cascading render).
+  useEffect(() => {
+    const prefill = takeEvidencePrefill();
+    if (!prefill) return;
+    queueMicrotask(() => {
+      setDraft({
+        ...EMPTY_DRAFT,
+        title: prefill.title ?? "",
+        claim: prefill.claim ?? "",
+        subject: prefill.subject ?? "",
+        notes: prefill.notes ?? "",
+      });
+    });
+  }, []);
 
   const onSave = async () => {
     if (!ctx || !draft) return;

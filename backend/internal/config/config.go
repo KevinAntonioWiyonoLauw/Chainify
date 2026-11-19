@@ -25,14 +25,16 @@ type Config struct {
 	// Any other entry must match host, or host:port, exactly ("css:3000").
 	FetchAllowlist []string
 
-	// CSSIssuerURL is the local Community Solid Server issuer, surfaced by /api/meta.
-	CSSIssuerURL string
-
 	// FetchTimeout bounds a single outbound WebID fetch.
 	FetchTimeout time.Duration
 
 	// MaxProfileBytes caps how much of a remote profile document is read.
 	MaxProfileBytes int64
+
+	// DiscoveryParticipants is the node's default participant directory: the public
+	// index URLs that /api/discovery/query reads when the caller names none. It holds
+	// only addresses, never listings, so the node still keeps no business catalog.
+	DiscoveryParticipants []string
 
 	// LogLevel is "debug", "info", or "error".
 	LogLevel string
@@ -43,11 +45,13 @@ func Load() (Config, error) {
 	cfg := Config{
 		Addr:            ":" + envOr("API_PORT", "13001"),
 		AllowedOrigins:  splitList(envOr("ALLOWED_ORIGINS", "http://localhost:13000")),
-		FetchAllowlist:  splitList(envOr("WEBID_FETCH_ALLOWLIST", "css,localhost,css:3000,localhost:13002,.solidcommunity.net,.inrupt.net,.solidweb.org")),
-		CSSIssuerURL:    envOr("CSS_ISSUER_URL", "https://localhost:13002/"),
+		FetchAllowlist:  splitList(envOr("WEBID_FETCH_ALLOWLIST", ".solidcommunity.net,.inrupt.net,.solidweb.org,.solidweb.me,.inrupt.com")),
 		FetchTimeout:    time.Duration(envInt("FETCH_TIMEOUT_MS", 8000)) * time.Millisecond,
 		MaxProfileBytes: int64(envInt("MAX_PROFILE_BYTES", 1<<20)),
-		LogLevel:        strings.ToLower(envOr("LOG_LEVEL", "info")),
+
+		DiscoveryParticipants: splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
+
+		LogLevel: strings.ToLower(envOr("LOG_LEVEL", "info")),
 	}
 
 	if len(cfg.AllowedOrigins) == 0 {

@@ -1,13 +1,12 @@
-// Generates the dev TLS pair used by Next.js, scripts/dev-tls.ts, and the Go API.
+// Generates the dev TLS pair used by Next.js (and anything else that needs to
+// trust it).
 //   bun scripts/gen-cert.ts [extra-address]
 //
 // Solid-OIDC needs crypto.subtle, which browsers expose only in a secure context,
-// so every host-facing port speaks TLS. The certificate must cover every name a
-// client will use:
+// so the app origin speaks TLS. The certificate must cover every name a client
+// will use:
 //   - localhost and 127.0.0.1, which the default stack is pinned to
-//   - any address passed as an argument, kept for setups that serve the LAN
-// An extra SAN does not move the issuer: Community Solid Server accepts one
-// identifier space (`-b` / CSS_BASE_URL), so the browser origin must match it.
+//   - any address passed as an argument, for setups that serve the LAN
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";

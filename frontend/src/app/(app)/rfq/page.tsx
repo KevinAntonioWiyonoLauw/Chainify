@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { ArrowLeftRight, Check, Send, Trash2, X } from "lucide-react";
@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { takeRfqPrefill } from "@/lib/chainify/handoff";
 import {
   deleteRfq,
   deliverRfq,
@@ -153,6 +154,26 @@ export default function RfqPage() {
   const threads = value?.threads ?? [];
   const skipped = describeSkipped(value?.skipped ?? []);
   const missingContainer = error instanceof PodError && error.kind === "not_found";
+
+  // Prefill from Discovery ("Tanya penjual"): open a buyer draft addressed to the seller,
+  // tied to the listing. Read once on mount; the hand-off clears itself. Deferred to a
+  // microtask so the effect body never sets state synchronously (no cascading render).
+  useEffect(() => {
+    const prefill = takeRfqPrefill();
+    if (!prefill) return;
+    queueMicrotask(() => {
+      setRole("buyer");
+      setDraft({
+        ...emptyDraft("buyer"),
+        subject: prefill.subject ?? "",
+        body: prefill.body ?? "",
+        quantityNote: prefill.quantityNote ?? "",
+        counterpartyWebId: prefill.counterpartyWebId,
+        listingRef: prefill.listingRef,
+        listingTitle: prefill.listingTitle,
+      });
+    });
+  }, []);
 
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));

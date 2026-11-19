@@ -23,7 +23,6 @@ func newTestServer(t *testing.T) *Server {
 		Addr:            ":0",
 		AllowedOrigins:  []string{"http://localhost:3000"},
 		FetchAllowlist:  []string{"css", "css:3000", "localhost", "localhost:3000", ".solidcommunity.net"},
-		CSSIssuerURL:    "http://localhost:3001/",
 		FetchTimeout:    500 * time.Millisecond,
 		MaxProfileBytes: 1 << 20,
 		LogLevel:        "error",
@@ -196,64 +195,6 @@ func TestPreflightReturnsNoContent(t *testing.T) {
 		if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), wanted) {
 			t.Errorf("allow-headers is missing %q: %q", wanted, rec.Header().Get("Access-Control-Allow-Headers"))
 		}
-	}
-}
-
-// A provider that answers over TLS must report as reachable. The default issuer used to
-// be http://, which the local https provider rejects with a plaintext-request error, so
-// a healthy stack reported "unreachable" on every readiness check.
-func TestReadyReportsProviderStatus(t *testing.T) {
-	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("@prefix ldp: <http://www.w3.org/ns/ldp#>.\n<> a ldp:Container.\n"))
-	}))
-	defer provider.Close()
-
-	s := newTestServer(t)
-	s.cfg.CSSIssuerURL = provider.URL + "/"
-	s.UseProviderTransport(provider.Client().Transport)
-
-	rec := doRequest(t, s, http.MethodGet, "/readyz", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	var body struct {
-		Status   string         `json:"status"`
-		Provider map[string]any `json:"provider"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode ready payload: %v", err)
-	}
-	if body.Provider["reachable"] != true {
-		t.Fatalf("provider = %v, want reachable", body.Provider)
-	}
-	if code, ok := body.Provider["statusCode"].(float64); !ok || int(code) != http.StatusOK {
-		t.Fatalf("statusCode = %v, want 200", body.Provider["statusCode"])
-	}
-}
-
-// The reason field has to distinguish a stopped provider from a wrong scheme, or the
-// operator has to guess which one to fix.
-func TestReadyExplainsProviderFailure(t *testing.T) {
-	s := newTestServer(t)
-	// Port 1 in the allowlist host is unreachable; the probe must say so without
-	// collapsing every possible cause into the same word.
-	s.cfg.CSSIssuerURL = "http://localhost:1/"
-	rec := doRequest(t, s, http.MethodGet, "/readyz", nil)
-
-	var body struct {
-		Provider map[string]any `json:"provider"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode ready payload: %v", err)
-	}
-	if body.Provider["reachable"] != false {
-		t.Fatalf("provider = %v, want unreachable", body.Provider)
-	}
-	if got, _ := body.Provider["reason"].(string); got != "unreachable" {
-		t.Fatalf("reason = %q, want unreachable", got)
-	}
-	if detail, _ := body.Provider["detail"].(string); detail == "" {
-		t.Fatal("detail is empty: the failure cause is not reported")
 	}
 }
 

@@ -10,7 +10,7 @@
 
 import { useCallback, useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink, FilePlus2 } from "lucide-react";
 import { DocumentViewer } from "@/components/chainify/document-viewer";
 import { PodGate } from "@/components/chainify/pod-gate";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -24,6 +24,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { setEvidencePrefill } from "@/lib/chainify/handoff";
 import { listRfq, type RepositoryContext } from "@/lib/chainify/repository";
 import { useOwner } from "@/lib/chainify/use-owner";
 import { usePodList } from "@/lib/chainify/use-pod-list";
@@ -230,6 +231,28 @@ export function RfqDetail({ id }: { id: string }) {
               <DocumentViewer url={url} title="JSON-LD" />
 
               <div className="action-rail">
+                <Link
+                  href="/evidence"
+                  onClick={() => {
+                    const who = thread.role === "buyer" ? "Pembelian" : "Penjualan";
+                    const parts = [
+                      thread.listingTitle && `barang: ${thread.listingTitle}`,
+                      thread.quantityNote && `jumlah: ${thread.quantityNote}`,
+                      thread.counterOffer && `harga: ${thread.counterOffer}`,
+                      thread.agreedTerms && `kesepakatan: ${thread.agreedTerms}`,
+                    ].filter(Boolean) as string[];
+                    setEvidencePrefill({
+                      title: `${who} — ${thread.listingTitle || thread.subject}`,
+                      claim: parts.join("; ") || thread.subject,
+                      subject: thread.counterpartyWebId,
+                      notes: `Dibuat dari thread RFQ "${thread.subject}" (${thread.id}).`,
+                    });
+                  }}
+                  className={buttonVariants({ variant: "secondary", size: "sm" })}
+                >
+                  <FilePlus2 aria-hidden />
+                  Buat bukti transaksi
+                </Link>
                 <a
                   href={url}
                   target="_blank"

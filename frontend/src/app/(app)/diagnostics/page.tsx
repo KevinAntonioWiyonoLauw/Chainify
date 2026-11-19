@@ -17,8 +17,8 @@
  *
  * Aturan tampilan yang penting: halaman ini melaporkan apa adanya. Kalau sebuah probe
  * gagal, tampilkan `reason` yang dikirim node, jangan diterjemahkan jadi "gagal".
- * Alasannya sama dengan mengapa `/readyz` membedakan `tls_untrusted_certificate` dari
- * `unreachable`: dua masalah berbeda tidak boleh terlihat identik.
+ * Alasannya sama dengan mengapa probe Pod membedakan penyebab kegagalan: dua masalah
+ * berbeda tidak boleh terlihat identik.
  *
  * Halaman ini tidak butuh sesi Solid: semua data datang dari node, bukan dari Pod.
  */

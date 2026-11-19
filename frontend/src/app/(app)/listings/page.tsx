@@ -173,11 +173,11 @@ export default function ListingsPage() {
       };
       const saved = await saveListing(ctx, input);
       reload();
-      // The index is what a peer reads. Rewriting it on every discoverable save keeps a
-      // listing from existing in the Pod while staying invisible to discovery.
-      if (saved.visibility === "discoverable") {
-        await publishIndex(ctx).catch(() => undefined);
-      }
+      // Rewrite the public index on every save. publishIndex only emits discoverable
+      // items, so this both adds a listing switched to "Bisa ditemukan" AND removes one
+      // switched to "Privat" from discovery. Republishing only on the discoverable branch
+      // left a privatised listing stuck in the public index.
+      await publishIndex(ctx).catch(() => undefined);
       setDraft(null);
       toast.success(draft.id ? "Listing diperbarui." : "Listing dibuat.", {
         description: saved.sourceUrl,

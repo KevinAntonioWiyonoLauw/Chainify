@@ -65,7 +65,7 @@ func TestCheckAcceptsExplicitLocalProvider(t *testing.T) {
 	g := testGuard()
 	u, err := g.Check(context.Background(), "http://localhost:3000/alice/profile/card#me")
 	if err != nil {
-		t.Fatalf("Check returned error for the local CSS provider: %v", err)
+		t.Fatalf("Check returned error for an explicitly allowlisted host: %v", err)
 	}
 	if u.Host != "localhost:3000" {
 		t.Fatalf("host = %q, want localhost:3000", u.Host)
@@ -117,7 +117,7 @@ func TestAllowAddressTrustsOnlyExactHosts(t *testing.T) {
 	g := testGuard()
 	// An exact host is operator configuration, so a private address is permitted.
 	if !g.AllowAddress("localhost", "3000", net.ParseIP("127.0.0.1")) {
-		t.Fatal("AllowAddress rejected the explicitly allowlisted local provider")
+		t.Fatal("AllowAddress rejected an explicitly allowlisted host")
 	}
 	// A suffix match must never be allowed to rebind to loopback.
 	if g.AllowAddress("pod.solidcommunity.net", "443", net.ParseIP("127.0.0.1")) {

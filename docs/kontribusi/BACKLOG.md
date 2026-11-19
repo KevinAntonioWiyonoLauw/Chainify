@@ -178,50 +178,34 @@ feat(ui): halaman diagnostik node memakai probePod, getMeta, dan getHealth
 
 ---
 
-### F3 — `ProviderReadiness.detail` hilang dari tipe (Pemula, ~30 baris)
+### F3 — ~~`ProviderReadiness.detail` hilang dari tipe~~ (Selesai: fitur dihapus)
 
-**Latar.** `backend/internal/httpapi/server.go` sudah mengirim field `detail` pada
-`/readyz` (`tls_untrusted_certificate`, `tls_handshake_rejected: …`, dan lainnya).
-Tapi `frontend/src/lib/chainify/types.ts:31` mendefinisikan `ProviderReadiness` tanpa
-`detail`, jadi nilainya dibuang dan tidak pernah tampil di UI.
+**Latar.** Dulu `backend/internal/httpapi/server.go` mengirim `detail` pada `/readyz` dan
+`frontend/src/lib/chainify/types.ts` mendefinisikan `ProviderReadiness` tanpa `detail`.
 
-**Yang dikerjakan.**
-
-1. Tambahkan `detail?: string` ke `ProviderReadiness` di `types.ts`.
-2. Di `pod-status-card.tsx`, tampilkan `detail` sebagai baris kecil di bawah status
-   provider saat `reachable === false`.
-3. Jangan menampilkannya saat `reachable === true` — itu hanya noise.
-
-**Kriteria selesai.**
-
-- Matikan CSS (`docker compose stop css`), buka halaman Pod, `detail` muncul.
-- Nyalakan lagi, `detail` hilang.
-
-```
-fix(pod): tampilkan detail kegagalan provider di kartu status
-```
+**Status.** Provider lokal dan endpoint `/readyz` sudah dihapus dari aplikasi. Kini
+konektivitas Pod dibaca lewat `/api/pod/probe` dan ditampilkan di kartu "Pod connectivity"
+pada dashboard. Item ini tidak lagi berlaku.
 
 ---
 
-### F4 — `pod/probe.go` tidak memakai `probeFailureDetail` (Menengah, ~50 baris)
+### F4 — `pod/probe.go` tidak melaporkan penyebab gagal probe (Menengah, ~50 baris)
 
-**Latar.** `backend/internal/httpapi/server.go` sekarang membedakan penyebab kegagalan
-provider lewat `probeFailureDetail`. Tapi `backend/internal/pod/probe.go:80` masih
-mengembalikan `Reason: "unreachable"` tanpa detail apa pun. Satu perbaikan sudah
-dilakukan di satu tempat, belum di tempat lain.
+**Latar.** `backend/internal/pod/probe.go` mengembalikan `Reason: "unreachable"` tanpa
+detail apa pun saat `p.client.Do` gagal. Operator tidak bisa membedakan host mati,
+sertifikat ditolak, dan skema salah.
 
 **Yang dikerjakan.**
 
-1. Pindahkan `probeFailureDetail` supaya bisa dipakai kedua paket — cara paling bersih
-   adalah memindahkannya ke `internal/pod` lalu dipanggil dari `httpapi`.
-2. Tambahkan field `Detail string` pada struct `Probe`.
-3. Isi saat `p.client.Do` gagal.
-4. Tambahkan tes di `pod/probe_test.go` (buat kalau belum ada).
+1. Tambahkan field `Detail string` pada struct `Probe`.
+2. Isi saat `p.client.Do` gagal (mis. bedakan `tls.UnknownAuthorityError`,
+   `tls.RecordHeaderError`, dan `*url.Error`).
+3. Tambahkan tes di `pod/probe_test.go` (buat kalau belum ada).
 
 **Kriteria selesai.**
 
 - `go test ./...` lulus.
-- `/api/pod/probe?storage=https://localhost:13002/` mengembalikan `detail` saat gagal.
+- `/api/pod/probe?storage=<url-yang-tidak-terjangkau>` mengembalikan `detail` saat gagal.
 
 ```
 fix(backend): laporkan penyebab gagal probe Pod, bukan hanya unreachable

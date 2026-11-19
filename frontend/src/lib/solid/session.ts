@@ -1,7 +1,6 @@
 "use client";
 
 import { getDefaultSession, type Session } from "@inrupt/solid-client-authn-browser";
-import { chainifyConfig } from "@/lib/chainify/config";
 import type { SolidSessionState } from "@/lib/chainify/types";
 
 /**
@@ -146,12 +145,20 @@ export function takeReturnPath(origin: string): string | null {
   }
 }
 
+/**
+ * Starts the Solid-OIDC sign-in.
+ *
+ * Chainify registers itself with the identity provider dynamically (RFC 7591): it sends
+ * no `clientId`, so the Inrupt authn library registers the app against the issuer and
+ * receives a client id the provider can dereference itself. This works for any public
+ * Solid provider (solidcommunity.net, Inrupt PodSpaces, …) without hosting a client
+ * identifier document that the provider would have to reach over the internet.
+ */
 export async function login(issuer: string): Promise<void> {
   const redirectUrl = `${window.location.origin}/callback`;
   await getSession().login({
     oidcIssuer: issuer,
     redirectUrl,
-    clientId: chainifyConfig.solidClientId,
     tokenType: "DPoP",
   });
 }

@@ -5,8 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { ActiveSessions } from "@/components/block/active-sessions";
 import type { ActiveSession } from "@/components/block/active-sessions";
-import { StatusBars, fillStatusDays, toIsoDate, useStatusToday } from "@/components/block/status-bars";
-import type { StatusDay } from "@/components/block/status-bars";
 import { PodStatusCard } from "@/components/chainify/pod-status-card";
 import { PodSummaryCard } from "@/components/chainify/pod-summary-card";
 import { ProtectedNotice } from "@/components/chainify/protected-notice";
@@ -21,64 +19,50 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getReady } from "@/lib/chainify/api";
+import { probePod } from "@/lib/chainify/api";
 import type { RepositoryContext } from "@/lib/chainify/repository";
-import type { ReadyResponse } from "@/lib/chainify/types";
+import type { PodProbeResponse } from "@/lib/chainify/types";
 import { useOwner } from "@/lib/chainify/use-owner";
 import { useSolidSession } from "@/lib/solid/use-solid-session";
-
-const WINDOW_DAYS = 7;
 
 export default function DashboardPage() {
   const session = useSolidSession();
   const owner = useOwner(session);
-  // useStatusToday is null on the server and resolves on the client, which
-  // keeps the prerender deterministic under cacheComponents.
-  const today = useStatusToday();
-  const [readiness, setReadiness] = useState<ReadyResponse | null>(null);
-  const [readyChecked, setReadyChecked] = useState(false);
+  const storage = owner.status === "ready" ? owner.storage : null;
+
+  // Reachability of the owner's own Pod root, probed by the stateless node. This is a
+  // point-in-time observation, not a history: Phase 1 keeps no uptime record.
+  const [probe, setProbe] = useState<PodProbeResponse | null>(null);
+  const [probedFor, setProbedFor] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!storage) return;
     const controller = new AbortController();
-    getReady(controller.signal)
+    probePod(storage, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setReadiness(result);
+        if (controller.signal.aborted) return;
+        setProbe(result);
+        setProbedFor(storage);
       })
       .catch(() => {
-        // An unreachable node simply leaves the window undetermined.
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setReadyChecked(true);
+        // An unreachable node leaves the probe undetermined; only the async callback
+        // updates state so the effect body never triggers a cascading render.
+        if (controller.signal.aborted) return;
+        setProbe(null);
+        setProbedFor(storage);
       });
     return () => controller.abort();
-  }, []);
+  }, [storage]);
 
-  const days = useMemo<StatusDay[]>(() => {
-    if (!today) return [];
-    const from = toIsoDate(Date.parse(`${today}T00:00:00Z`) - (WINDOW_DAYS - 1) * 86_400_000);
-    // Phase 1 collects no historical uptime. Only today carries a real
-    // observation from /readyz; earlier days are explicitly "no data".
-    const entries: StatusDay[] = [];
-    if (readiness) {
-      entries.push({
-        date: today,
-        status: readiness.provider.reachable ? "up" : "down",
-        incidents: readiness.provider.reachable
-          ? undefined
-          : [
-              {
-                title: readiness.provider.reason ?? "Provider unreachable",
-                status: "down",
-              },
-            ],
-      });
-    }
-    return fillStatusDays(from, today, entries).map((day) =>
-      entries.some((entry) => entry.date === day.date)
-        ? day
-        : { date: day.date, status: "none" as const },
-    );
-  }, [today, readiness]);
+  // A result from a previous storage must not be shown while the current one probes.
+  const probeStatus =
+    !storage
+      ? "no_storage"
+      : probedFor !== storage
+        ? "loading"
+        : probe
+          ? "ready"
+          : "error";
 
   // The Pod provider owns session revocation. This list is local to the
   // current browser session only; it is not a provider-wide device list.
@@ -89,19 +73,24 @@ export default function DashboardPage() {
         id: session.sessionId,
         device: "laptop",
         name: "This browser — Solid-OIDC session",
-        lastActiveAt: readiness?.time ?? (today ? `${today}T00:00:00Z` : ""),
+        lastActiveAt:
+          (probeStatus === "ready" ? probe?.checkedAt : undefined) ??
+          new Date().toISOString(),
         current: true,
       },
     ];
-  }, [session, readiness, today]);
+  }, [session, probe, probeStatus]);
 
-  const providerState = readiness
-    ? readiness.provider.reachable
-      ? "Reachable"
-      : "Unreachable"
-    : readyChecked
-      ? "Node offline"
-      : "Checking";
+  const probeState =
+    probeStatus === "ready"
+      ? probe?.reachable
+        ? "Reachable"
+        : "Unreachable"
+      : probeStatus === "error"
+        ? "Unknown"
+        : probeStatus === "no_storage"
+          ? "No storage"
+          : "Checking";
 
   // The summary card reads the Pod through the same owner resolution every other page
   // uses, so it appears at the same moment the session becomes usable.
@@ -119,7 +108,7 @@ export default function DashboardPage() {
         <div className="max-w-2xl">
           <h1>Workspace overview</h1>
           <p className="page-lead mt-1.5">
-            Live Solid identity, Pod resolution, and provider readiness. No
+            Live Solid identity, Pod resolution, and Pod connectivity. No
             business data is cached into a central database.
           </p>
         </div>
@@ -167,42 +156,66 @@ export default function DashboardPage() {
           <div className="grid-dashboard">
             <Card>
               <CardHeader>
-                <CardTitle>Kesiapan penyedia Pod</CardTitle>
+                <CardTitle>Pod connectivity</CardTitle>
                 <CardDescription className="break-words">
-                  {readiness
-                    ? `${readiness.provider.issuer} — probe terakhir.`
-                    : readyChecked
-                      ? "Node Chainify tidak dapat dihubungi untuk pemeriksaan kesiapan."
-                      : "Memeriksa kesiapan penyedia…"}
+                  {storage
+                    ? `${storage} — last probe.`
+                    : "Menunggu alamat Pod Anda terbaca dari WebID…"}
                 </CardDescription>
                 <CardAction>
                   <Badge variant="secondary" className="gap-1.5 font-normal">
                     <span
                       aria-hidden
                       className={
-                        readiness?.provider.reachable
+                        probeStatus === "ready" && probe?.reachable
                           ? "status-dot status-dot-ok"
                           : "status-dot"
                       }
                     />
-                    {providerState}
+                    {probeState}
                   </Badge>
                 </CardAction>
               </CardHeader>
               <CardContent>
-                {today ? (
-                  <StatusBars
-                    days={days}
-                    label="Solid identity provider"
-                    maxDays={WINDOW_DAYS}
-                    loading={!readyChecked}
-                  />
+                {probeStatus === "ready" && probe ? (
+                  <dl className="text-body">
+                    <div className="metric-row">
+                      <dt className="metric-label">Status code</dt>
+                      <dd className="metric-value">{probe.statusCode ?? "—"}</dd>
+                    </div>
+                    <div className="metric-row">
+                      <dt className="metric-label">Latency</dt>
+                      <dd className="metric-value">
+                        {probe.latencyMs != null ? `${probe.latencyMs} ms` : "—"}
+                      </dd>
+                    </div>
+                    <div className="metric-row">
+                      <dt className="metric-label">Content type</dt>
+                      <dd className="metric-value">{probe.contentType ?? "—"}</dd>
+                    </div>
+                    {probe.reason && (
+                      <div className="metric-row">
+                        <dt className="metric-label">Reason</dt>
+                        <dd className="metric-value">{probe.reason}</dd>
+                      </div>
+                    )}
+                    <div className="metric-row">
+                      <dt className="metric-label">Checked at</dt>
+                      <dd className="metric-value metric-value-muted">
+                        <time dateTime={probe.checkedAt}>{probe.checkedAt}</time>
+                      </dd>
+                    </div>
+                  </dl>
+                ) : probeStatus === "error" ? (
+                  <p className="text-body text-muted-foreground">
+                    Node Chainify tidak dapat dihubungi untuk memeriksa Pod Anda.
+                  </p>
                 ) : (
-                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-24 w-full" />
                 )}
                 <p className="mt-4 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">
-                  Hanya hari ini yang mencerminkan probe nyata. Hari sebelumnya
-                  ditandai tanpa data; Chainify tidak mengarang uptime historis.
+                  Titik waktu ini hanya satu probe nyata dari node Chainify; Chainify
+                  tidak menyimpan riwayat uptime.
                 </p>
               </CardContent>
             </Card>
