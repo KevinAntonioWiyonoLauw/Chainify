@@ -663,6 +663,41 @@ export async function publishIndex(ctx: RepositoryContext): Promise<{
   return { entries: entries.length, url: paths.publicIndex, publicRead, registered };
 }
 
+type ShopStep<T> =
+  | { status: "ok"; value: T }
+  | { status: "error"; message: string }
+  | { status: "skipped" };
+
+export interface OpenShopResult {
+  profile: ShopStep<null>;
+  index: ShopStep<Awaited<ReturnType<typeof publishIndex>>>;
+  inbox: ShopStep<AclShareResult>;
+}
+
+async function shopStep<T>(action: () => Promise<T>): Promise<ShopStep<T>> {
+  try {
+    return { status: "ok", value: await action() };
+  } catch (cause) {
+    return { status: "error", message: causeText(cause) };
+  }
+}
+
+export async function openShop(
+  ctx: RepositoryContext,
+  profileInput: BusinessProfile,
+): Promise<OpenShopResult> {
+  const profile = await shopStep(async () => {
+    await saveProfile(ctx, { ...profileInput, discoverable: true });
+    return null;
+  });
+  if (profile.status === "error") {
+    return { profile, index: { status: "skipped" }, inbox: { status: "skipped" } };
+  }
+  const index = await shopStep(() => publishIndex(ctx));
+  const inbox = await shopStep(() => openInbox(ctx));
+  return { profile, index, inbox };
+}
+
 /** Reads a public index without needing to be its owner (used for peer previews). */
 export function parsePublicIndex(raw: string) {
   return documentToPublicIndex(raw);
