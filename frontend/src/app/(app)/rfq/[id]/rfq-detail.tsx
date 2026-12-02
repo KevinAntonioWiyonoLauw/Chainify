@@ -245,6 +245,7 @@ export function RfqDetail({ id }: { id: string }) {
                       title: `${who} — ${thread.listingTitle || thread.subject}`,
                       claim: parts.join("; ") || thread.subject,
                       subject: thread.counterpartyWebId,
+                      counterpartyWebId: thread.counterpartyWebId,
                       notes: `Dibuat dari thread RFQ "${thread.subject}" (${thread.id}).`,
                     });
                   }}

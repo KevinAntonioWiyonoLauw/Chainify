@@ -66,6 +66,7 @@ interface Draft {
   notes: string;
   visibility: EvidenceCredential["visibility"];
   createdAt?: string;
+  counterpartyWebId?: string;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -111,6 +112,16 @@ const SHARE_RESULT_TEXT: Record<AclShareResult, string> = {
   "no-control":
     "Nama tercatat di dokumen, tetapi akun Anda tidak memegang kendali ACL atas resource ini, jadi aturan baca tidak bisa ditulis.",
 };
+
+async function grantShare(ctx: RepositoryContext, item: EvidenceCredential, webId: string) {
+  await recordShare(ctx, item.id, webId);
+  const result = await shareWithAgent(item.sourceUrl, webId);
+  if (result === "created" || result === "already-present") {
+    toast.success("Akses dibagikan.", { description: SHARE_RESULT_TEXT[result] });
+  } else {
+    toast.warning("Akses belum sepenuhnya diberikan.", { description: SHARE_RESULT_TEXT[result] });
+  }
+}
 
 export default function EvidencePage() {
   const session = useSolidSession();
@@ -162,16 +173,22 @@ export default function EvidencePage() {
         claim: prefill.claim ?? "",
         subject: prefill.subject ?? "",
         notes: prefill.notes ?? "",
+        counterpartyWebId: prefill.counterpartyWebId,
       });
     });
   }, []);
 
-  const onSave = async () => {
+  const onSave = async (share = false) => {
     if (!ctx || !draft) return;
     if (draft.title.trim().length === 0 || draft.claim.trim().length === 0) {
       toast.error("Judul dan klaim wajib diisi.", {
         description: "Satu dokumen hanya boleh memuat satu klaim.",
       });
+      return;
+    }
+    const recipient = draft.counterpartyWebId?.trim();
+    if (share && !/^https?:\/\//.test(recipient ?? "")) {
+      toast.error("Thread tidak memiliki WebID lawan transaksi yang valid.");
       return;
     }
     setBusy(true);
@@ -188,10 +205,18 @@ export default function EvidencePage() {
         visibility: draft.visibility,
         createdAt: draft.createdAt,
       };
-      await saveEvidence(ctx, input);
-      reload();
+      const item = await saveEvidence(ctx, input);
       setDraft(null);
-      toast.success(draft.id ? "Bukti diperbarui." : "Bukti dicatat di Pod.");
+      if (share && recipient) {
+        try {
+          await grantShare(ctx, item, recipient);
+        } catch (cause) {
+          toast.warning("Bukti tersimpan. Berbagi gagal.", { description: errorText(cause) });
+        }
+      } else {
+        toast.success(draft.id ? "Bukti diperbarui." : "Bukti dicatat di Pod.");
+      }
+      reload();
     } catch (cause) {
       toast.error("Bukti gagal disimpan.", { description: errorText(cause) });
     } finally {
@@ -211,18 +236,9 @@ export default function EvidencePage() {
       // Two separate steps, in this order: the intent is written into the document
       // first, then the Pod-level ACL is attempted. A share that only half lands is
       // reported as such, never shown as complete.
-      await recordShare(ctx, item.id, agentWebId);
-      const aclResult = await shareWithAgent(item.sourceUrl, agentWebId);
+      await grantShare(ctx, item, agentWebId);
       reload();
       setShareTarget(null);
-      const honest = SHARE_RESULT_TEXT[aclResult];
-      if (aclResult === "created" || aclResult === "already-present") {
-        toast.success("Akses dibagikan.", { description: honest });
-      } else {
-        toast.warning("Akses belum sepenuhnya diberikan.", {
-          description: honest,
-        });
-      }
     } catch (cause) {
       toast.error("Berbagi gagal.", { description: errorText(cause) });
     } finally {
@@ -472,8 +488,19 @@ export default function EvidencePage() {
                       </span>
                     </label>
 
+                    {draft.counterpartyWebId && (
+                      <p className="break-all text-caption text-muted-foreground">
+                        Lawan transaksi: {draft.counterpartyWebId}
+                      </p>
+                    )}
                     <div className="action-rail">
-                      <Button onClick={() => void onSave()} disabled={busy}>
+                      {draft.counterpartyWebId && (
+                        <Button onClick={() => void onSave(true)} disabled={busy}>
+                          <Share2 aria-hidden />
+                          Bagikan ke lawan transaksi
+                        </Button>
+                      )}
+                      <Button variant={draft.counterpartyWebId ? "outline" : "default"} onClick={() => void onSave()} disabled={busy}>
                         {busy ? "Menyimpan…" : "Simpan ke Pod"}
                       </Button>
                       <Button

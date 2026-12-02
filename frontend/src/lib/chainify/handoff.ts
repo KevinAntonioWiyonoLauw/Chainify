@@ -25,6 +25,7 @@ export interface EvidencePrefill {
   claim?: string;
   subject?: string;
   notes?: string;
+  counterpartyWebId?: string;
 }
 
 function write(key: string, value: unknown): void {
