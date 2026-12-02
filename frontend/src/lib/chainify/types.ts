@@ -30,6 +30,7 @@ export interface HealthResponse {
 
 export interface MetaResponse {
   service: string;
+  issuer?: string;
   phase: number;
   allowedOrigins: string[];
   fetchAllowlist: string[];
