@@ -1,12 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPodFixture } from "@/lib/solid/__fixtures__/pod";
+import { makeResourcePublic, openInboxForAppend } from "@/lib/solid/resources";
 import { getSession } from "@/lib/solid/session";
-import { resolveIdentity } from "./api";
-import { claimInboxEntry, deliverRfq, listRfq, preparePod, saveRfq } from "./repository";
+import { registerParticipant, resolveIdentity } from "./api";
+import { claimInboxEntry, deliverRfq, listRfq, openShop, preparePod, saveRfq } from "./repository";
 import { podPaths } from "./vocab";
 
 vi.mock("@/lib/solid/session", () => ({ getSession: vi.fn() }));
-vi.mock("./api", () => ({ resolveIdentity: vi.fn() }));
+vi.mock("./api", () => ({ registerParticipant: vi.fn(), resolveIdentity: vi.fn() }));
+vi.mock("@/lib/solid/resources", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/solid/resources")>(),
+  makeResourcePublic: vi.fn(),
+  openInboxForAppend: vi.fn(),
+}));
 
 const buyer = { storage: "https://buyer.example/", webId: "https://buyer.example/profile/card#me" };
 const seller = { storage: "https://seller.example/", webId: "https://seller.example/profile/card#me" };
@@ -18,9 +24,55 @@ let pod: ReturnType<typeof createPodFixture>;
 beforeEach(() => {
   pod = createPodFixture();
   vi.mocked(getSession).mockReturnValue({ fetch: pod.fetch } as ReturnType<typeof getSession>);
+  vi.mocked(makeResourcePublic).mockReset();
+  vi.mocked(openInboxForAppend).mockReset();
+  vi.mocked(registerParticipant).mockReset();
   vi.mocked(resolveIdentity).mockReset();
   vi.mocked(resolveIdentity).mockResolvedValue({
     webId: seller.webId, storage: [seller.storage], resolvedAt: "", sourceContentType: "text/turtle",
+  });
+});
+
+describe("open shop", () => {
+  const profile = {
+    name: "Koperasi Kopi", sector: "", description: "", location: "",
+    email: "", phone: "", website: "", discoverable: false, updatedAt: "",
+  };
+
+  it("writes the discoverable profile and index before it registers and opens the inbox", async () => {
+    const order: string[] = [];
+    vi.mocked(makeResourcePublic).mockImplementationOnce(async (url) => {
+      expect(pod.documents.get(sellerPaths.profile)).toContain('"discoverable"');
+      expect(pod.documents.get(url)).toContain(profile.name);
+      order.push("publish");
+      return "created";
+    });
+    vi.mocked(registerParticipant).mockImplementationOnce(async (url) => {
+      order.push("register");
+      return { indexUrl: url, registered: true, alreadyPresent: false };
+    });
+    vi.mocked(openInboxForAppend).mockImplementationOnce(async () => {
+      order.push("inbox");
+      throw new Error("Inbox failed");
+    });
+
+    await expect(openShop(seller, profile)).resolves.toMatchObject({
+      profile: { status: "ok" },
+      index: { status: "ok", value: { publicRead: "created", registered: true } },
+      inbox: { status: "error", message: "Inbox failed" },
+    });
+    expect(order).toEqual(["publish", "register", "inbox"]);
+    expect(pod.documents.has(sellerPaths.publicIndex)).toBe(true);
+  });
+
+  it("preserves ACL statuses when ACL changes are unavailable", async () => {
+    vi.mocked(makeResourcePublic).mockResolvedValueOnce("unsupported");
+    vi.mocked(openInboxForAppend).mockResolvedValueOnce("no-control");
+    await expect(openShop(seller, profile)).resolves.toMatchObject({
+      index: { status: "ok", value: { publicRead: "unsupported", registered: false } },
+      inbox: { status: "ok", value: "no-control" },
+    });
+    expect(registerParticipant).not.toHaveBeenCalled();
   });
 });
 
