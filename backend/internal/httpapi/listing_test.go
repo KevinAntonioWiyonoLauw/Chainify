@@ -4,12 +4,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chainify/backend/internal/identity"
 	"github.com/chainify/backend/internal/listing"
+	"github.com/chainify/backend/internal/registry"
 )
 
 type fixedTransport map[string]string
@@ -49,6 +52,77 @@ func postJSON(t *testing.T, server *Server, target, body string) *httptest.Respo
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	return rec
+}
+
+func TestDiscoveryMergesRegistryAndConfiguredDirectory(t *testing.T) {
+	const configured = "https://a.example/index.jsonld"
+	const registered = "https://a.example/other-index.jsonld"
+	server := newServerWithListing(t, map[string]string{configured: routeIndex, registered: routeIndex})
+	server.cfg.DiscoveryParticipants = []string{configured}
+	store, err := registry.Load(filepath.Join(t.TempDir(), "registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.registry = store
+
+	for _, tc := range []struct {
+		add  []string
+		want []string
+	}{{nil, []string{configured}}, {[]string{configured, registered}, []string{configured, registered}}} {
+		for _, url := range tc.add {
+			if _, err := store.Add(url); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec := postJSON(t, server, "/api/discovery/query", "{}")
+		var result listing.DiscoveryResult
+		if err := decodeInto(t, rec, &result); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("discovery = %d, %s (%v)", rec.Code, rec.Body, err)
+		}
+		if len(result.Peers) != len(tc.want) || len(result.Entries) != len(tc.want) {
+			t.Fatalf("unexpected discovery result: %+v", result)
+		}
+		meta := doRequest(t, server, http.MethodGet, "/api/meta", nil)
+		var body struct{ DiscoveryDirectory []string }
+		if err := decodeInto(t, meta, &body); err != nil || !slices.Equal(body.DiscoveryDirectory, tc.want) {
+			t.Fatalf("meta directory = %v, want %v (%v)", body.DiscoveryDirectory, tc.want, err)
+		}
+	}
+}
+
+func TestRegistryRegistersValidIndexOnceAndRejectsBlockedURL(t *testing.T) {
+	const index = "https://a.example/index.jsonld"
+	server := newServerWithListing(t, map[string]string{index: routeIndex})
+	store, err := registry.Load(filepath.Join(t.TempDir(), "registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.registry = store
+
+	for _, wantPresent := range []bool{false, true} {
+		rec := postJSON(t, server, "/api/registry/register", `{"indexUrl":"https://A.EXAMPLE:443/index.jsonld#item"}`)
+		var result struct {
+			Registered     bool
+			IndexURL       string
+			AlreadyPresent bool
+		}
+		if err := decodeInto(t, rec, &result); err != nil || rec.Code != http.StatusOK ||
+			!result.Registered || result.IndexURL != index || result.AlreadyPresent != wantPresent {
+			t.Fatalf("register = %d, %s (%v)", rec.Code, rec.Body, err)
+		}
+	}
+	blocked := postJSON(t, server, "/api/registry/register", `{"indexUrl":"https://blocked.example/index.jsonld"}`)
+	if blocked.Code != http.StatusBadRequest || decodeError(t, blocked).Error != "ssrf_blocked" {
+		t.Fatalf("blocked register = %d, %s", blocked.Code, blocked.Body)
+	}
+	rec := doRequest(t, server, http.MethodGet, "/api/registry", nil)
+	var list struct {
+		Participants []string
+		Count        int
+	}
+	if err := decodeInto(t, rec, &list); err != nil || list.Count != 1 || !slices.Equal(list.Participants, []string{index}) {
+		t.Fatalf("registry list = %s (%v)", rec.Body, err)
+	}
 }
 
 const routeIndex = `{
