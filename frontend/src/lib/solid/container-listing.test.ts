@@ -83,4 +83,25 @@ describe("extractChildUrls", () => {
     const body = `ldp:contains <beras-25> .`;
     expect(extractChildUrls(body, CONTAINER)).toEqual([`${CONTAINER}beras-25`]);
   });
+
+  it("ignores unrelated IRIs and treats comments and literals as text", () => {
+    const body = `
+      @prefix contents: <http://www.w3.org/ns/ldp#> .
+      <> dc:references <unrelated.jsonld>, <${CONTAINER}absolute.jsonld> .
+      # ldp:contains <comment.jsonld>
+      <> dc:title "ldp:contains <text.jsonld>" .
+      <> contents:contains <actual.jsonld>, <${CONTAINER}second.jsonld> .
+    `;
+    expect(extractChildUrls(body, CONTAINER)).toEqual([
+      `${CONTAINER}actual.jsonld`, `${CONTAINER}second.jsonld`,
+    ]);
+  });
+
+  it("only reads containment values from a JSON-LD listing", () => {
+    const body = JSON.stringify({
+      "@context": { members: "http://www.w3.org/ns/ldp#contains" },
+      "@graph": [{ members: [{ "@id": "one.jsonld" }], other: { "@id": `${CONTAINER}ignore.jsonld` } }],
+    });
+    expect(extractChildUrls(body, CONTAINER)).toEqual([`${CONTAINER}one.jsonld`]);
+  });
 });

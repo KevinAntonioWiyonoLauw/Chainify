@@ -290,23 +290,77 @@ export async function listContainer(containerUrl: string): Promise<string[]> {
  */
 function extractChildUrls(body: string, containerUrl: string): string[] {
   const found = new Set<string>();
+  const namespace = "http://www.w3.org/ns/ldp#";
+  const contains = `${namespace}contains`;
+  const predicates = new Set([`<${contains}>`, "ldp:contains"]);
 
   const accept = (candidate: string) => {
-    if (!candidate.startsWith(containerUrl)) return;
-    const rest = candidate.slice(containerUrl.length);
-    if (rest === "") return;
-    if (rest.split("#")[0].includes("/")) return;
-    found.add(candidate);
+    if (!candidate || /[\s<>]/.test(candidate) || candidate.startsWith("//")) return;
+    try {
+      const resolved = new URL(candidate, containerUrl).href;
+      if (!resolved.startsWith(containerUrl)) return;
+      const rest = resolved.slice(containerUrl.length).split(/[?#]/)[0];
+      if (rest && !rest.includes("/")) found.add(resolved);
+    } catch {
+      // Ignore malformed IRIs in a listing.
+    }
   };
 
-  for (const match of body.matchAll(/https?:\/\/[^\s<>"'`,;)\]]+/g)) {
-    accept(match[0].replace(/[.\s]+$/, ""));
+  if (/^\s*[\[{]/.test(body)) {
+    const visit = (value: unknown, extraKeys: string[] = []) => {
+      if (Array.isArray(value)) {
+        value.forEach((item: unknown) => visit(item, extraKeys));
+      } else if (typeof value === "object" && value !== null) {
+        const node = value as Record<string, unknown>;
+        const context = node["@context"];
+        const keys = [...extraKeys, contains, "ldp:contains"];
+        if (typeof context === "object" && context !== null) {
+          for (const [key, iri] of Object.entries(context)) {
+            if (iri === contains) keys.push(key);
+            if (iri === namespace) keys.push(`${key}:contains`);
+          }
+        }
+        for (const key of keys) {
+          const members = node[key];
+          for (const member of Array.isArray(members) ? members : [members]) {
+            const iri = typeof member === "object" && member !== null
+              ? (member as Record<string, unknown>)["@id"] : member;
+            if (typeof iri === "string") accept(iri);
+          }
+        }
+        if (node["@graph"]) visit(node["@graph"], keys);
+      }
+    };
+    try {
+      visit(JSON.parse(body));
+      return [...found].sort();
+    } catch {
+      return [];
+    }
   }
 
-  // Relative members of the listing itself. A bare `<name>` is only ever a member
-  // here, so a segment without a slash or a colon is taken at face value.
-  for (const match of body.matchAll(/<(?!https?:|\/\/)([^<>:\s?#/][^<>:\s?#]*[^<>:\s.])>/g)) {
-    accept(`${containerUrl}${match[1]}`);
+  // Read quoted literals, comments, and IRIs as whole tokens before looking for
+  // predicates, so a mention inside one of those cannot become a child.
+  const tokens = body.match(/"""(?:\\[\s\S]|(?!""")[\s\S])*"""|'''(?:\\[\s\S]|(?!''')[\s\S])*'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|<[^<>]*>|#[^\r\n]*|@prefix\b|[\w-]*:[\w-]*|[\w-]+|[,.;\[\]()]/gi) ?? [];
+  for (let index = 0; index < tokens.length; index++) {
+    if (tokens[index].toLowerCase() === "@prefix" || tokens[index].toUpperCase() === "PREFIX") {
+      const prefix = tokens[index + 1];
+      const iri = tokens[index + 2];
+      if (prefix?.endsWith(":")) {
+        predicates.delete(`${prefix}contains`);
+        if (iri === `<${namespace}>`) predicates.add(`${prefix}contains`);
+      }
+    }
+  }
+
+  for (let index = 0; index < tokens.length; index++) {
+    if (!predicates.has(tokens[index])) continue;
+    let object = index + 1;
+    while (tokens[object]?.startsWith("<")) {
+      accept(tokens[object].slice(1, -1));
+      if (tokens[object + 1] !== ",") break;
+      object += 2;
+    }
   }
 
   return [...found].sort();

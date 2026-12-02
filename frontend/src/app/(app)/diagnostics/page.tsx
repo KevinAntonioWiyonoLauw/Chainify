@@ -105,7 +105,7 @@ export default function DiagnosticsPage() {
           {probeError && <p role="alert">{probeError}</p>}
           {probe && <Values rows={[
             ["Alamat", probe.url], ["Status HTTP", probe.statusCode], ["Latensi (ms)", probe.latencyMs],
-            ["Content-Type", probe.contentType], ["Reason", probe.reason],
+            ["Content-Type", probe.contentType], ["Reason", probe.reason], ["Detail", probe.detail],
           ]} />}
         </CardContent>
       </Card>

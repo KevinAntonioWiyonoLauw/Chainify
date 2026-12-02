@@ -5,9 +5,13 @@ package pod
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,6 +26,7 @@ type Probe struct {
 	LatencyMS   int64     `json:"latencyMs"`
 	ContentType string    `json:"contentType,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
+	Detail      string    `json:"detail,omitempty"`
 	CheckedAt   time.Time `json:"checkedAt"`
 }
 
@@ -78,6 +83,7 @@ func (p *Prober) Check(ctx context.Context, storageURL string) (*Probe, error) {
 			LatencyMS: time.Since(start).Milliseconds(),
 			CheckedAt: time.Now().UTC(),
 			Reason:    "unreachable",
+			Detail:    probeFailureDetail(err),
 		}, nil
 	}
 	defer func() {
@@ -97,6 +103,24 @@ func (p *Prober) Check(ctx context.Context, storageURL string) (*Probe, error) {
 		probe.Reason = reasonForStatus(resp.StatusCode)
 	}
 	return &probe, nil
+}
+
+func probeFailureDetail(err error) string {
+	var unknownAuthority x509.UnknownAuthorityError
+	var invalidRecord tls.RecordHeaderError
+	var requestError *url.Error
+	switch {
+	case errors.As(err, &unknownAuthority):
+		return "Sertifikat TLS provider ditandatangani oleh otoritas yang tidak dipercaya node."
+	case errors.As(err, &invalidRecord):
+		return "Respons provider tidak dapat dibaca sebagai TLS."
+	case errors.As(err, &requestError) && requestError.Timeout():
+		return "Permintaan ke provider melebihi batas waktu."
+	case errors.As(err, &requestError):
+		return "Koneksi HTTP ke provider gagal."
+	default:
+		return "Permintaan ke provider gagal sebelum respons HTTP diterima."
+	}
 }
 
 func reasonForStatus(code int) string {

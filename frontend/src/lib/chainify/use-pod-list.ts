@@ -47,9 +47,9 @@ export function usePodList<T>(
   }, [load, key, nonce]);
 
   return {
-    value,
-    error,
-    loading: settledFor !== runKey,
+    value: load ? value : null,
+    error: load ? error : null,
+    loading: load !== null && settledFor !== runKey,
     reload,
   };
 }

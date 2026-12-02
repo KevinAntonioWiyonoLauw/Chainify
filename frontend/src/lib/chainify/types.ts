@@ -59,6 +59,7 @@ export interface PodProbeResponse {
   latencyMs?: number;
   contentType?: string;
   reason?: string;
+  detail?: string;
   checkedAt: string;
 }
 
