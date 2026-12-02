@@ -10,25 +10,29 @@
  */
 
 import {
+  buildThing,
   createAclFromFallbackAcl,
   createContainerAt,
-  getAgentDefaultAccessAll,
+  createThing,
   getFile,
   getPublicDefaultAccess,
   getPublicResourceAccess,
   getResourceAcl,
   getResourceInfoWithAcl,
+  getThingAll,
+  getUrlAll,
   hasAccessibleAcl,
   hasFallbackAcl,
   saveAclFor,
-  setAgentDefaultAccess,
   setAgentResourceAccess,
   setPublicDefaultAccess,
   setPublicResourceAccess,
+  setThing,
 } from "@inrupt/solid-client";
 import { getSession } from "@/lib/solid/session";
 
-/** The agent class that any authenticated WebID belongs to. */
+const ACL = "http://www.w3.org/ns/auth/acl#";
+const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const FOAF_AGENT = "http://xmlns.com/foaf/0.1/Agent";
 
 /**
@@ -192,6 +196,33 @@ export async function writeDocument(url: string, body: string): Promise<void> {
   }
   // Drain so the connection returns to the pool instead of stalling on keep-alive.
   await response.body?.cancel().catch(() => undefined);
+}
+
+/** Creates an inbox member with Append permission, regardless of whether the slug exists. */
+export async function appendInboxDocument(container: string, filename: string, body: string): Promise<string> {
+  assertPodUrl(container, "Inbox Pod");
+  let response: Response;
+  try {
+    response = await getSession().fetch(container, {
+      method: "POST",
+      headers: { "Content-Type": "application/ld+json", Slug: filename },
+      body,
+    });
+  } catch (cause) {
+    throw networkError(cause);
+  }
+  if (!response.ok) throw await toPodError(response, "Gagal mengirim dokumen ke inbox");
+  await response.body?.cancel().catch(() => undefined);
+  const location = response.headers.get("Location");
+  if (location) {
+    try {
+      const target = new URL(location, container).href;
+      if (target.startsWith(container) && target !== container) return target;
+    } catch {
+      // A provider can accept a POST without returning a usable Location.
+    }
+  }
+  return container;
 }
 
 /** Deletes a resource. An already-missing resource counts as deleted. */
@@ -465,14 +496,12 @@ export async function shareWithAgent(
  * individual shares first — an RFQ cannot arrive if every sender needs a manual grant.
  * What it must never become is a place where one peer reads another peer's mail.
  *
- * So the grant is `append` only, on `default` (children created through the container).
+ * The grant is Append on the container itself so authenticated peers can use POST.
  * `read` is deliberately absent: an agent that can read a container can enumerate every
  * document in it, which is the whole inbox. Append-only means a sender can deliver, cannot
  * list, and cannot overwrite an existing name it did not create.
  *
- * `foaf:Agent` is any authenticated agent, which is what "a peer I have not met yet"
- * means in Solid. Anonymous callers still get nothing: the rule names an agent class,
- * not the public.
+ * Use acl:AuthenticatedAgent, since foaf:Agent also includes anonymous callers.
  *
  * Returns the same honest vocabulary as the other ACL helpers. A provider without WAC
  * answers `unsupported` rather than a silent no.
@@ -493,27 +522,30 @@ export async function openInboxForAppend(
     },
   );
 
-  if (!hasAccessibleAcl(info)) return "no-control";
+  if (!hasAccessibleAcl(info)) return "unsupported";
 
   const existing = getResourceAcl(info);
   let acl = existing;
   if (acl === null) {
-    if (!hasFallbackAcl(info)) return "unsupported";
+    if (!hasFallbackAcl(info)) return "no-control";
     acl = createAclFromFallbackAcl(info);
   }
 
-  const current = getAgentDefaultAccessAll(acl);
-  const alreadyOpen = Object.values(current).some((access) => access.append);
+  if (getThingAll(acl).some((thing) =>
+    getUrlAll(thing, `${ACL}agentClass`).includes(`${ACL}AuthenticatedAgent`) &&
+    getUrlAll(thing, `${ACL}accessTo`).includes(containerUrl) &&
+    getUrlAll(thing, `${ACL}mode`).includes(`${ACL}Append`) &&
+    getUrlAll(thing, `${ACL}origin`).length === 0
+  )) return "already-present";
 
-  const granted = setAgentDefaultAccess(acl, FOAF_AGENT, {
-    read: false,
-    append: true,
-    write: false,
-    control: false,
-  });
-
-  await saveAclFor(info, granted, { fetch });
-  return alreadyOpen ? "already-present" : "created";
+  const rule = buildThing(createThing({ name: "chainify-inbox-append" }))
+    .addUrl(RDF_TYPE, `${ACL}Authorization`)
+    .addUrl(`${ACL}agentClass`, `${ACL}AuthenticatedAgent`)
+    .addUrl(`${ACL}accessTo`, containerUrl)
+    .addUrl(`${ACL}mode`, `${ACL}Append`)
+    .build();
+  await saveAclFor(info, setThing(acl, rule), { fetch });
+  return "created";
 }
 
 /** Same helper for a single inbox document, so a peer cannot rewrite what it sent. */
@@ -586,7 +618,7 @@ export async function makeResourcePublic(
   ]);
 
   if (!hasAccessibleAcl(resource) || !hasAccessibleAcl(container)) {
-    return "no-control";
+    return "unsupported";
   }
 
   // The resource ACL is seeded from the container's inherited policy so the owner

@@ -3,7 +3,7 @@ import { createPodFixture } from "@/lib/solid/__fixtures__/pod";
 import { makeResourcePublic, openInboxForAppend } from "@/lib/solid/resources";
 import { getSession } from "@/lib/solid/session";
 import { registerParticipant, resolveIdentity } from "./api";
-import { claimInboxEntry, deleteRequirement, deliverRfq, listRequirements, listRfq, openShop, parsePublicIndex, preparePod, publishIndex, saveRequirement, saveRfq, saveRfqDrafts, type RequirementInput } from "./repository";
+import { claimInboxEntry, deleteRequirement, deliverRfq, listInbox, listRequirements, listRfq, openShop, parsePublicIndex, preparePod, publishIndex, saveRequirement, saveRfq, saveRfqDrafts, type RequirementInput } from "./repository";
 import { negotiationTotals } from "./negotiation";
 import { podPaths } from "./vocab";
 
@@ -144,15 +144,15 @@ describe("Pod repository", () => {
     await expect(preparePod(buyer.storage)).rejects.toMatchObject({ status: 401 });
   });
 
-  it.each([205, 401, 403])("records the actual delivery result for HTTP %s", async (status) => {
+  it.each([201, 401, 403])("records the actual delivery result for HTTP %s", async (status) => {
     const thread = await createDraft();
     const destination = `${sellerPaths.inbox}${thread.id}.jsonld`;
-    if (status !== 205) pod.putErrors.set(destination, status);
+    if (status !== 201) pod.postErrors.set(sellerPaths.inbox, status);
     const result = await deliverRfq(buyer, thread, seller.webId);
     expect(result).toMatchObject({
-      delivered: status === 205, delivery: { ok: status === 205, target: destination },
+      delivered: status === 201, delivery: { ok: status === 201, target: status === 201 ? destination : sellerPaths.inbox },
     });
-    expect(pod.documents.has(destination)).toBe(status === 205);
+    expect(pod.documents.has(destination)).toBe(status === 201);
     const saved = await listRfq(buyer, "buyer");
     expect(saved.threads[0].deliveries).toEqual([result.delivery]);
   });
@@ -176,9 +176,34 @@ describe("Pod repository", () => {
     pod.putErrors.set(sellerPaths.chainify, 403);
     pod.requests.length = 0;
     const claimed = await claimInboxEntry(seller, { id: thread.id, thread, sourceUrl, claimed: false });
-    expect(pod.requests[0]).toEqual({ method: "PUT", url: destination });
-    expect(pod.requests).toContainEqual({ method: "PUT", url: sellerPaths.chainify });
+    const write = pod.requests.findIndex(({ method, url }) => method === "PUT" && url === destination);
+    const provision = pod.requests.findIndex(({ method, url }) => method === "PUT" && url === sellerPaths.chainify);
+    expect(write).toBeGreaterThanOrEqual(0);
+    expect(provision).toBeGreaterThan(write);
     expect(claimed.sourceUrl).toBe(destination);
     expect(pod.documents.has(destination)).toBe(true);
   });
+});
+
+it("round-trips a reply between two Pods without overwriting inbox members or losing history", async () => {
+  vi.mocked(resolveIdentity).mockImplementation(async (webId) => ({
+    webId, storage: [webId === buyer.webId ? buyer.storage : seller.storage], resolvedAt: "",
+  }));
+  await preparePod(seller.storage);
+  const draft = await createDraft();
+  expect((await deliverRfq(buyer, draft, seller.webId)).delivered).toBe(true);
+  const incoming = (await listInbox(seller)).entries[0];
+  expect(incoming.thread).toMatchObject({ role: "seller", counterpartyWebId: buyer.webId });
+  const accepted = await claimInboxEntry(seller, incoming);
+  const reply = await saveRfq(seller, { ...accepted, status: "answered", counterOffer: "Rp 40.000" });
+  expect((await deliverRfq(seller, reply, buyer.webId)).delivered).toBe(true);
+  const buyerInbox = (await listInbox(buyer)).entries[0];
+  expect(buyerInbox).toMatchObject({
+    claimed: false, thread: { role: "buyer", id: draft.id, counterpartyWebId: seller.webId, status: "answered" },
+  });
+  const readReply = await claimInboxEntry(buyer, buyerInbox);
+  expect(readReply.counterOffer).toBe("Rp 40.000");
+  expect(readReply.deliveries).toHaveLength(1);
+  expect((await listRfq(buyer, "seller")).threads).toHaveLength(0);
+  expect((await listInbox(buyer)).entries[0].claimed).toBe(true);
 });

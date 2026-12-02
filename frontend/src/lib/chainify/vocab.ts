@@ -47,6 +47,9 @@ export const CFY_TERMS = {
   counterOffer: "cfy:counterOffer",
   agreedTerms: "cfy:agreedTerms",
   agreedTotal: "cfy:agreedTotal",
+  rfqRole: "cfy:rfqRole",
+  threadId: "cfy:threadId",
+  claimedInboxVersion: "cfy:claimedInboxVersion",
   listingRef: "cfy:listingRef",
   listingTitle: "cfy:listingTitle",
   quantityNote: "cfy:quantityNote",
@@ -233,6 +236,7 @@ export interface RfqThread {
   agreedTerms: string;
   agreedTotal?: string;
   agreedCurrency?: string;
+  claimedInboxVersion?: string;
   deliveries: RfqDelivery[];
   /** Which Pod holds this copy: the buyer's or the seller's. */
   role: "buyer" | "seller";
@@ -242,6 +246,7 @@ export interface RfqThread {
 export interface PodPaths {
   root: string;
   chainify: string;
+  profileDir: string;
   profile: string;
   listings: string;
   requirements: string;
@@ -256,11 +261,13 @@ export interface PodPaths {
 export function podPaths(storage: string): PodPaths {
   const root = `${storage.replace(/\/+$/, "")}/`;
   const chainify = `${root}chainify/`;
+  const profileDir = `${chainify}profile/`;
   const publicDir = `${chainify}public/`;
   return {
     root,
     chainify,
-    profile: `${chainify}profile/business-profile.jsonld`,
+    profileDir,
+    profile: `${profileDir}business-profile.jsonld`,
     listings: `${chainify}listings/`,
     requirements: `${chainify}requirements/`,
     evidence: `${chainify}evidence/`,
@@ -274,8 +281,8 @@ export function podPaths(storage: string): PodPaths {
 /** Container keys, in the order they must be created on a fresh Pod. */
 export const POD_CONTAINERS: readonly (keyof Pick<
   PodPaths,
-  "chainify" | "listings" | "requirements" | "evidence" | "rfq" | "inbox" | "publicDir"
->)[] = ["chainify", "listings", "requirements", "evidence", "rfq", "inbox", "publicDir"];
+  "chainify" | "profileDir" | "listings" | "requirements" | "evidence" | "rfq" | "inbox" | "publicDir"
+>)[] = ["chainify", "profileDir", "listings", "requirements", "evidence", "rfq", "inbox", "publicDir"];
 
 /** Turns free text into a stable, URL-safe slug used as the resource name. */
 export function slugify(input: string, fallback: string): string {

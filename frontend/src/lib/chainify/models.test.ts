@@ -278,10 +278,12 @@ describe("RFQ mapping", () => {
     expect(documentToRfq(raw, rfq.sourceUrl, "buyer").status).toBe("draft");
   });
 
-  it("takes the role from the caller, since the same document lives in both Pods", () => {
+  it("uses the stored role and falls back to the caller for older documents", () => {
     const raw = rfqToDocument(rfq);
     expect(documentToRfq(raw, rfq.sourceUrl, "buyer").role).toBe("buyer");
-    expect(documentToRfq(raw, rfq.sourceUrl, "seller").role).toBe("seller");
+    expect(documentToRfq(raw, rfq.sourceUrl, "seller").role).toBe("buyer");
+    const legacy = JSON.stringify({ "@id": rfq.sourceUrl });
+    expect(documentToRfq(legacy, rfq.sourceUrl, "seller").role).toBe("seller");
   });
 });
 

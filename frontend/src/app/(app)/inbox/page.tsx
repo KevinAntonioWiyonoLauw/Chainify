@@ -13,7 +13,7 @@
  *  - Opening the inbox is an explicit action, not a silent default. Granting "any
  *    authenticated agent may drop documents here" is a real decision and it is presented
  *    as one, with the result reported honestly.
- *  - A document is claimed by copying it into `rfq/` under the same id. The inbox copy is
+ *  - A document is claimed by copying it into `rfq/` under its thread id. The inbox copy is
  *    never moved or deleted, because the sender's delivery log points at that URL.
  */
 
@@ -278,11 +278,11 @@ export default function InboxPage() {
                         disabled={busy || entry.claimed}
                       >
                         <ArrowLeftRight aria-hidden />
-                        {entry.claimed ? "Sudah di thread" : "Ambil ke thread RFQ"}
+                        {entry.claimed ? "Sudah di thread" : entry.thread.role === "buyer" ? "Terapkan balasan ke thread" : "Ambil ke thread RFQ"}
                       </Button>
                       {entry.claimed && (
                         <Link
-                          href={`/rfq/${encodeURIComponent(entry.id)}`}
+                          href={`/rfq/${encodeURIComponent(entry.thread.id)}`}
                           className={buttonVariants({ variant: "outline", size: "sm" })}
                         >
                           Buka thread

@@ -37,6 +37,7 @@ import {
   type RfqThread,
 } from "./vocab";
 import {
+  appendInboxDocument,
   deleteDocument,
   ensureContainer,
   listContainer,
@@ -343,6 +344,7 @@ export interface RfqInput {
   agreedTerms: string;
   agreedTotal?: string;
   agreedCurrency?: string;
+  claimedInboxVersion?: string;
   deliveries: RfqThread["deliveries"];
   role: RfqThread["role"];
   createdAt?: string;
@@ -357,7 +359,7 @@ export async function listRfq(
     documentToRfq(raw, url, role),
   );
   return {
-    threads: items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    threads: items.filter((thread) => thread.role === role).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     skipped,
   };
 }
@@ -384,6 +386,7 @@ export async function saveRfq(
     agreedTerms: input.agreedTerms,
     agreedTotal: input.agreedTotal,
     agreedCurrency: input.agreedCurrency,
+    claimedInboxVersion: input.claimedInboxVersion,
     deliveries: input.deliveries,
     role: input.role,
     sourceUrl,
@@ -432,7 +435,7 @@ export type RfqDeliveryOutcome = {
 /**
  * Copies one RFQ into the counterparty's `chainify/inbox/`.
  *
- * Chainify has no mail server: this is a plain authenticated PUT to the other party's
+ * Chainify has no mail server: this is an authenticated POST to the other party's
  * Pod, so it only succeeds when their ACL allows the sender to write. Two steps matter
  * and both can fail honestly:
  *
@@ -498,21 +501,27 @@ export async function deliverRfq(
     inbox = podPaths(storage).inbox;
   }
 
-  const destination = `${inbox.replace(/\/+$/, "")}/${thread.id}.jsonld`;
+  inbox = `${inbox.replace(/\/+$/, "")}/`;
+  const filename = `${thread.id}.jsonld`;
 
-  // The copy that travels is the buyer-facing one regardless of which side sends it:
-  // whoever receives it sees a complete thread, not half a conversation.
+  // In the received copy, the counterparty is the sender. Keep local history and
+  // inbox claim metadata in this Pod.
   const outgoing: RfqThread = {
     ...thread,
     role: thread.role === "buyer" ? "seller" : "buyer",
-    sourceUrl: destination,
+    counterpartyWebId: ctx.webId,
+    status: thread.status === "draft" ? "sent" : thread.status,
+    deliveries: [],
+    claimedInboxVersion: undefined,
+    sourceUrl: `${inbox}${filename}`,
     updatedAt: at,
   };
 
   let ok = false;
+  let destination = inbox;
   let detail: string;
   try {
-    await writeDocument(destination, rfqToDocument(outgoing));
+    destination = await appendInboxDocument(inbox, filename, rfqToDocument(outgoing));
     ok = true;
     detail = "Salinan diterima di inbox tujuan.";
   } catch (cause) {
@@ -539,6 +548,7 @@ export async function deliverRfq(
     agreedTerms: thread.agreedTerms,
     agreedTotal: thread.agreedTotal,
     agreedCurrency: thread.agreedCurrency,
+    claimedInboxVersion: thread.claimedInboxVersion,
     deliveries: [...thread.deliveries, delivery],
     role: thread.role,
     createdAt: thread.createdAt,
@@ -567,9 +577,9 @@ export interface InboxEntry {
  * session, so the whole container is visible here even though peers can only append to
  * it: the sender's inability to enumerate is an ACL property, not a UI one.
  *
- * A document whose name already matches a thread in `rfq/` is marked `claimed`. That is
- * how the owner can tell a delivery they have accepted from one still sitting unread —
- * the inbox document itself is never moved, because the sender's record points at this
+ * A document whose version has already been imported is marked `claimed`. That is
+ * how the owner can tell a delivery they have accepted from one still sitting unread.
+ * The inbox document itself is never moved, because the sender's record points at this
  * URL and moving it would break their delivery log.
  */
 export async function listInbox(
@@ -578,20 +588,25 @@ export async function listInbox(
   const paths = podPaths(ctx.storage);
 
   const [received, own] = await Promise.all([
-    readAll(paths.inbox, (raw, url) => documentToRfq(raw, url, "seller")),
+    readAll(paths.inbox, (raw, url) => documentToRfq(raw, url, "seller", true)),
     readAll(paths.rfq, (raw, url) => documentToRfq(raw, url, "seller")),
   ]);
 
-  const claimedIds = new Set(own.items.map((thread) => thread.id));
+  const ownThreads = new Map(own.items.map((thread) => [thread.id, thread]));
 
   return {
     entries: received.items
-      .map((thread) => ({
-        id: thread.id,
-        sourceUrl: thread.sourceUrl,
-        thread,
-        claimed: claimedIds.has(thread.id),
-      }))
+      .map((thread) => {
+        const local = ownThreads.get(thread.id);
+        const legacyClaim = local && !local.claimedInboxVersion && thread.role === "seller" &&
+          local.updatedAt >= thread.updatedAt;
+        return {
+          id: thread.sourceUrl.split("/").pop()?.replace(/\.jsonld$/, "") ?? thread.id,
+          sourceUrl: thread.sourceUrl,
+          thread,
+          claimed: !!(local?.claimedInboxVersion && local.claimedInboxVersion >= thread.updatedAt) || !!legacyClaim,
+        };
+      })
       .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt)),
     // Only inbox documents matter here. A `rfq/` container that does not exist yet is
     // the normal first-run state and says nothing about what arrived.
@@ -624,12 +639,19 @@ export async function claimInboxEntry(
   entry: InboxEntry,
 ): Promise<RfqThread> {
   const paths = podPaths(ctx.storage);
-  const sourceUrl = toResourceUrl(paths.rfq, entry.id);
+  const sourceUrl = toResourceUrl(paths.rfq, entry.thread.id);
+  const previousRaw = await readDocument(sourceUrl);
+  const previous = previousRaw === null ? null : documentToRfq(previousRaw, sourceUrl, entry.thread.role);
+  if (previous?.counterpartyWebId && previous.counterpartyWebId !== entry.thread.counterpartyWebId) {
+    throw new Error("Pengirim inbox berbeda dari lawan bicara di thread tersimpan.");
+  }
 
   const claimed: RfqThread = {
     ...entry.thread,
-    role: "seller",
+    role: previous?.role ?? entry.thread.role,
     sourceUrl,
+    deliveries: previous?.deliveries ?? [],
+    claimedInboxVersion: entry.thread.updatedAt,
     // The owner's copy should read as a live thread, not as an unreviewed draft.
     status: entry.thread.status === "draft" ? "answered" : entry.thread.status,
     updatedAt: nowIso(),

@@ -263,17 +263,17 @@ RFQ adalah `schema:Message`. Alurnya dua arah dan tidak memakai mail server:
 
 1. Pembeli menulis RFQ di Pod-nya sendiri.
 2. Aplikasi me-resolve WebID lawan bicara menjadi lokasi storage.
-3. Dokumen dikirim dengan `PUT` terautentikasi ke `inbox/` milik lawan bicara.
+3. Dokumen ditambahkan dengan `POST` terautentikasi ke `inbox/` milik lawan bicara.
 4. Kalau ditolak `401`/`403`, penolakan itu dicatat sebagai kegagalan di salinan lokal
    pengirim. Bukan diulang diam-diam, bukan dianggap berhasil.
 
 Penerima membuka `/inbox`, melihat dokumen yang masuk, lalu mengambilnya ke `rfq/` milik
-sendiri. Dokumen aslinya **tidak pernah dipindahkan**, karena catatan pengiriman pengirim
-menunjuk ke URL itu.
+sendiri dengan ID thread yang sama. Balasan terbaru bisa diterapkan ke salinan pembeli
+tanpa membuang riwayat pengiriman lokal. Dokumen asli tetap ada di inbox.
 
-Inbox dibuka dengan aturan yang sempit: `append` saja, untuk `foaf:Agent`. Artinya
-pengirim bisa menitipkan dokumen, tapi tidak bisa melihat isi inbox, dan tidak bisa
-menimpa nama yang bukan miliknya.
+Inbox memberi `acl:Append` pada container untuk `acl:AuthenticatedAgent`. Izin ini
+memungkinkan pengirim yang masuk menambahkan dokumen melalui POST. Untuk menerima
+balasan, pembeli bisa membuka inbox dari halaman Inbox.
 
 ---
 

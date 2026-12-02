@@ -287,6 +287,8 @@ export function rfqToDocument(thread: RfqThread): string {
     [CFY_TERMS.listingRef]: thread.listingRef,
     [CFY_TERMS.listingTitle]: thread.listingTitle,
     [CFY_TERMS.ownerWebId]: thread.counterpartyWebId,
+    [CFY_TERMS.rfqRole]: thread.role,
+    [CFY_TERMS.threadId]: thread.id,
     [SCHEMA_TERMS.dateCreated]: thread.createdAt,
     [SCHEMA_TERMS.dateModified]: thread.updatedAt,
   };
@@ -299,6 +301,9 @@ export function rfqToDocument(thread: RfqThread): string {
     node[CFY_TERMS.agreedTotal] = thread.agreedTotal;
     node[SCHEMA_TERMS.priceCurrency] = thread.agreedCurrency || "IDR";
   }
+  if (thread.claimedInboxVersion) {
+    node[CFY_TERMS.claimedInboxVersion] = thread.claimedInboxVersion;
+  }
   return serializeDocument(node);
 }
 
@@ -306,6 +311,7 @@ export function documentToRfq(
   raw: string,
   sourceUrl: string,
   role: "buyer" | "seller",
+  fromInbox = false,
 ): RfqThread {
   const { node } = parseDocument(raw);
   const deliveriesRaw = node[CFY_TERMS.delivery];
@@ -316,8 +322,12 @@ export function documentToRfq(
         .map(nodeToDelivery)
     : [];
   const agreedTotal = readString(node, CFY_TERMS.agreedTotal);
+  const storedRole = readString(node, CFY_TERMS.rfqRole);
+  const claimedInboxVersion = readString(node, CFY_TERMS.claimedInboxVersion);
+  const threadId = readString(node, CFY_TERMS.threadId);
+  const filename = sourceUrl.split("/").pop()?.replace(/\.jsonld$/, "") ?? "";
   return {
-    id: sourceUrl.split("/").pop()?.replace(/\.jsonld$/, "") ?? "",
+    id: fromInbox && /^[a-zA-Z0-9_-]{1,160}$/.test(threadId) ? threadId : filename,
     subject: readString(node, SCHEMA_TERMS.name),
     body: readString(node, SCHEMA_TERMS.text),
     quantityNote: readString(node, CFY_TERMS.quantityNote),
@@ -330,8 +340,9 @@ export function documentToRfq(
     listingTitle: readString(node, CFY_TERMS.listingTitle),
     agreedTerms: readString(node, CFY_TERMS.agreedTerms),
     ...(agreedTotal ? { agreedTotal, agreedCurrency: readString(node, SCHEMA_TERMS.priceCurrency) || "IDR" } : {}),
+    ...(claimedInboxVersion ? { claimedInboxVersion } : {}),
     deliveries,
-    role,
+    role: storedRole === "buyer" || storedRole === "seller" ? storedRole : role,
     sourceUrl,
   };
 }

@@ -57,6 +57,14 @@ function entryKey(entry: DiscoveryEntry) {
   return `${entry.participant}|${entry.url}|${entry.title}`;
 }
 
+function publicListingHref(entry: DiscoveryEntry) {
+  const slug = entry.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64);
+  return {
+    pathname: `/discover/${slug || "listing"}`,
+    query: { url: entry.url, indexUrl: entry.participant },
+  };
+}
+
 function splitLines(value: string): string[] {
   return value
     .split(/[\s,]+/)
@@ -565,7 +573,7 @@ export default function DiscoverPage() {
                   <Card key={entryKey(entry)} size="sm">
                     <CardHeader>
                       <CardTitle>{entry.url && entry.kind !== "profile" ? (
-                        <Link href={{ pathname: `/discover/${encodeURIComponent(entry.url)}`, query: { indexUrl: entry.participant } }} className="hover:underline">
+                        <Link href={publicListingHref(entry)} className="hover:underline">
                           {entry.title}
                         </Link>
                       ) : entry.title}</CardTitle>

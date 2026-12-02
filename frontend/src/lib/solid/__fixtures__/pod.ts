@@ -2,6 +2,7 @@ export function createPodFixture() {
   const containers = new Set<string>();
   const documents = new Map<string, string>();
   const putErrors = new Map<string, number>();
+  const postErrors = new Map<string, number>();
   const requests: { method: string; url: string }[] = [];
   let authenticated = true;
 
@@ -10,6 +11,17 @@ export function createPodFixture() {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     requests.push({ method, url });
     if (!authenticated) return new Response(null, { status: 401 });
+    if (method === "POST") {
+      const error = postErrors.get(url);
+      if (error) return new Response(null, { status: error });
+      const slug = new Headers(init?.headers).get("Slug") ?? "message.jsonld";
+      let location = `${url}${slug}`;
+      for (let attempt = 2; documents.has(location); attempt++) {
+        location = `${url}${slug.replace(/\.jsonld$/, "")}-${attempt}.jsonld`;
+      }
+      documents.set(location, String(init?.body ?? ""));
+      return new Response(null, { status: 201, headers: { Location: location } });
+    }
     if (method === "PUT") {
       const error = putErrors.get(url);
       if (error) return new Response(null, { status: error });
@@ -44,7 +56,7 @@ export function createPodFixture() {
   };
 
   return {
-    fetch, containers, documents, putErrors, requests,
+    fetch, containers, documents, putErrors, postErrors, requests,
     setAuthenticated: (value: boolean) => { authenticated = value; },
   };
 }

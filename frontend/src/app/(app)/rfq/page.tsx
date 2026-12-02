@@ -62,6 +62,7 @@ interface Draft {
   role: RfqThread["role"];
   createdAt?: string;
   deliveries: RfqThread["deliveries"];
+  claimedInboxVersion?: string;
   discovery?: RfqPrefill;
 }
 
@@ -98,6 +99,7 @@ function draftFrom(thread: RfqThread): Draft {
     role: thread.role,
     createdAt: thread.createdAt,
     deliveries: thread.deliveries,
+    claimedInboxVersion: thread.claimedInboxVersion,
   };
 }
 
@@ -221,6 +223,7 @@ export default function RfqPage() {
         agreedTotal,
         agreedCurrency,
         deliveries: draft.deliveries,
+        claimedInboxVersion: draft.claimedInboxVersion,
         role: draft.role,
         createdAt: draft.createdAt,
       };
@@ -328,6 +331,8 @@ export default function RfqPage() {
           bicara, dan itu hanya berhasil bila Pod mereka memberi akses tulis. Kalau
           ditolak, penolakan itu dicatat apa adanya di riwayat pengiriman — bukan
           dianggap terkirim.
+          {" "}Agar balasan bisa diterima, aktifkan akses append dari halaman{" "}
+          <Link href="/inbox" className="underline">Inbox</Link>.
         </AlertDescription>
       </Alert>
 
