@@ -12,6 +12,8 @@ import (
 	"time"
 )
 
+const DefaultDiscoveryMaxParticipants = 24
+
 // Config is the resolved runtime configuration for the API service.
 type Config struct {
 	// Addr is the listen address, e.g. ":8080".
@@ -37,7 +39,8 @@ type Config struct {
 	// DiscoveryParticipants is the node's default participant directory: the public
 	// index URLs that /api/discovery/query reads when the caller names none. It holds
 	// only addresses, never listings, so the node still keeps no business catalog.
-	DiscoveryParticipants []string
+	DiscoveryParticipants    []string
+	DiscoveryMaxParticipants int
 
 	// RegistryFile stores only public index addresses.
 	RegistryFile string
@@ -61,8 +64,9 @@ func Load() (Config, error) {
 		FetchTimeout:       time.Duration(envInt("FETCH_TIMEOUT_MS", 8000)) * time.Millisecond,
 		MaxProfileBytes:    int64(envInt("MAX_PROFILE_BYTES", 1<<20)),
 
-		DiscoveryParticipants: splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
-		RegistryFile:          envOr("REGISTRY_FILE", "data/registry.json"),
+		DiscoveryParticipants:    splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
+		DiscoveryMaxParticipants: envInt("DISCOVERY_MAX_PARTICIPANTS", DefaultDiscoveryMaxParticipants),
+		RegistryFile:             envOr("REGISTRY_FILE", "data/registry.json"),
 
 		LogLevel: strings.ToLower(envOr("LOG_LEVEL", "info")),
 	}
@@ -86,6 +90,9 @@ func Load() (Config, error) {
 	}
 	if cfg.MaxProfileBytes <= 0 {
 		return Config{}, fmt.Errorf("MAX_PROFILE_BYTES must be positive")
+	}
+	if cfg.DiscoveryMaxParticipants < 1 || cfg.DiscoveryMaxParticipants > 256 {
+		return Config{}, fmt.Errorf("DISCOVERY_MAX_PARTICIPANTS must be between 1 and 256")
 	}
 	return cfg, nil
 }

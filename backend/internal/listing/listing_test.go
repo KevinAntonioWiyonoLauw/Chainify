@@ -88,6 +88,33 @@ func TestDiscoverMergesPeersAndKeepsEveryEntry(t *testing.T) {
 	}
 }
 
+func TestDiscoveryPaginatesAfterFilteringAndSorting(t *testing.T) {
+	reader := newTestReader(t, map[string]string{"https://a.example/index.jsonld": peerIndex})
+	req := DiscoveryRequest{Participants: []string{"https://a.example/index.jsonld"}, Limit: 1, Kind: "offer"}
+	for offset, title := range []string{"Beras Pandan Wangi", "Kopi Arabika"} {
+		req.Offset = offset
+		result := reader.Discover(context.Background(), req)
+		if result.Offset != offset || result.Limit != 1 || result.Total != 2 ||
+			len(result.Entries) != 1 || result.Entries[0].Title != title {
+			t.Fatalf("unexpected page at offset %d: %+v", offset, result)
+		}
+		if result.Peers[0].EntryCount != 2 || len(result.Peers[0].Entries) != 1 {
+			t.Fatalf("unexpected per-peer page: %+v", result.Peers[0])
+		}
+	}
+
+	req.Offset, req.Category, req.Location = 0, "KOPI", "lembang"
+	result := reader.Discover(context.Background(), req)
+	if result.Total != 1 || len(result.Entries) != 1 || result.Entries[0].Title != "Kopi Arabika" {
+		t.Fatalf("unexpected results with filters: %+v", result)
+	}
+	req.Offset = 100
+	result = reader.Discover(context.Background(), req)
+	if result.Total != 1 || len(result.Entries) != 0 {
+		t.Fatalf("unexpected page past the end: %+v", result)
+	}
+}
+
 func TestDiscoverReportsOneBadPeerWithoutFailingTheCall(t *testing.T) {
 	reader := newTestReader(t, map[string]string{
 		"https://a.example/index.jsonld": peerIndex,

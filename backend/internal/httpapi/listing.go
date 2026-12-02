@@ -14,6 +14,11 @@ import (
 type discoveryRequestBody struct {
 	Participants []string `json:"participants"`
 	Query        string   `json:"query"`
+	Category     string   `json:"category"`
+	Location     string   `json:"location"`
+	Kind         string   `json:"kind"`
+	Offset       int      `json:"offset"`
+	Limit        int      `json:"limit"`
 }
 
 // handleDiscovery reads a set of participants' public indexes and merges them.
@@ -41,6 +46,11 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	if len(participants) == 0 {
 		participants = s.discoveryDirectory()
 	}
+	if payload.Offset < 0 || payload.Limit < 0 || payload.Limit > listing.MaxPageSize {
+		writeError(w, r, s.logger, http.StatusBadRequest, "bad_request",
+			"Offset harus non-negatif dan limit tidak boleh melebihi 100.", "")
+		return
+	}
 	if len(participants) == 0 {
 		writeError(w, r, s.logger, http.StatusBadRequest, "missing_participants",
 			"Provide at least one participant index URL or register a public index.", "")
@@ -48,8 +58,14 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := s.listings.Discover(r.Context(), listing.DiscoveryRequest{
-		Participants: participants,
-		Query:        payload.Query,
+		Participants:    participants,
+		Query:           payload.Query,
+		Category:        payload.Category,
+		Location:        payload.Location,
+		Kind:            payload.Kind,
+		Offset:          payload.Offset,
+		Limit:           payload.Limit,
+		MaxParticipants: s.cfg.DiscoveryMaxParticipants,
 	})
 	writeJSON(w, http.StatusOK, result)
 }

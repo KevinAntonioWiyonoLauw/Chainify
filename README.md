@@ -101,6 +101,7 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `WEBID_ALLOW_ANY_PUBLIC_HOST` | `true` | Allow unlisted hosts when all resolved addresses are public. Set to `false` to require an allowlist match |
 | `WEBID_FETCH_ALLOWLIST` | Public provider suffixes | Exact hosts/host:ports or dot-prefixed domain suffixes for outbound WebID and Pod requests |
 | `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs merged with the participant registry for discovery |
+| `DISCOVERY_MAX_PARTICIPANTS` | `24` | Maximum indexes read per discovery query, up to 256 |
 | `REGISTRY_FILE` | `data/registry.json` | File containing registered public index URLs. Production Compose uses the persistent `registry` volume |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |
 | `MAX_PROFILE_BYTES` | `1048576` | Maximum profile document size |

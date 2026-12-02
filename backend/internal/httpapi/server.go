@@ -29,6 +29,9 @@ type Server struct {
 
 // New builds a Server from its dependencies.
 func New(cfg config.Config, logger *slog.Logger, resolver *identity.Resolver, prober *pod.Prober, participants *registry.Store) *Server {
+	if cfg.DiscoveryMaxParticipants <= 0 {
+		cfg.DiscoveryMaxParticipants = config.DefaultDiscoveryMaxParticipants
+	}
 	server := &Server{
 		cfg:      cfg,
 		logger:   logger,
@@ -103,7 +106,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"fetchAllowlist":     s.cfg.FetchAllowlist,
 		"fetchTimeoutMs":     s.cfg.FetchTimeout.Milliseconds(),
 		"maxProfileBytes":    s.cfg.MaxProfileBytes,
-		"maxParticipants":    listing.MaxParticipants,
+		"maxParticipants":    s.cfg.DiscoveryMaxParticipants,
 		"discoveryDirectory": s.discoveryDirectory(),
 		"authoritativeStore": "solid-pod",
 		"notes": []string{

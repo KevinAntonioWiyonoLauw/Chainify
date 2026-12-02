@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chainify/backend/internal/config"
 	"github.com/chainify/backend/internal/identity"
 )
 
@@ -33,6 +34,7 @@ type PeerIndex struct {
 	DisplayName  string    `json:"displayName"`
 	PublishedAt  string    `json:"publishedAt,omitempty"`
 	Entries      []Entry   `json:"entries"`
+	EntryCount   int       `json:"entryCount"`
 	FetchedAt    time.Time `json:"fetchedAt"`
 	Error        string    `json:"error,omitempty"`
 	ErrorCode    string    `json:"errorCode,omitempty"`
@@ -48,7 +50,13 @@ type DiscoveryRequest struct {
 	Participants []string `json:"participants"`
 	// Query filters entries locally, after fetching. Matching is case-insensitive
 	// and applies to title, category, and location.
-	Query string `json:"query"`
+	Query           string `json:"query"`
+	Category        string
+	Location        string
+	Kind            string
+	Offset          int
+	Limit           int
+	MaxParticipants int
 }
 
 // DiscoveryResult is the merged, non-authoritative answer.
@@ -56,6 +64,9 @@ type DiscoveryResult struct {
 	Peers []PeerIndex `json:"peers"`
 	// Entries is the flattened list across peers, each carrying its source.
 	Entries []ScoredEntry `json:"entries"`
+	Offset  int           `json:"offset"`
+	Limit   int           `json:"limit"`
+	Total   int           `json:"total"`
 	// QueriedAt / ElapsedMS make the staleness of the answer visible.
 	QueriedAt time.Time `json:"queriedAt"`
 	ElapsedMS int64     `json:"elapsedMs"`
@@ -72,7 +83,9 @@ type ScoredEntry struct {
 
 // MaxParticipants bounds a single discovery fan-out so one request cannot be used to
 // turn this node into an amplifier against many hosts.
-const MaxParticipants = 24
+const MaxParticipants = config.DefaultDiscoveryMaxParticipants
+const MaxPageSize = 100
+const defaultPageSize = 30
 
 // Discover fans out over participants with a bounded concurrency pool and merges the
 // results. A failing peer is reported in its own PeerIndex rather than failing the call:
@@ -80,8 +93,12 @@ const MaxParticipants = 24
 func (r *Reader) Discover(ctx context.Context, req DiscoveryRequest) *DiscoveryResult {
 	started := time.Now()
 	participants := dedupe(req.Participants)
-	if len(participants) > MaxParticipants {
-		participants = participants[:MaxParticipants]
+	maxParticipants := req.MaxParticipants
+	if maxParticipants <= 0 {
+		maxParticipants = MaxParticipants
+	}
+	if len(participants) > maxParticipants {
+		participants = participants[:maxParticipants]
 	}
 
 	result := &DiscoveryResult{
@@ -111,12 +128,22 @@ func (r *Reader) Discover(ctx context.Context, req DiscoveryRequest) *DiscoveryR
 
 	result.Peers = peers
 	query := strings.ToLower(strings.TrimSpace(req.Query))
-	for _, peer := range peers {
+	category := strings.TrimSpace(req.Category)
+	location := strings.ToLower(strings.TrimSpace(req.Location))
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	for i := range peers {
+		peer := &peers[i]
 		if peer.Error != "" {
 			continue
 		}
+		peer.EntryCount = len(peer.Entries)
 		for _, entry := range peer.Entries {
 			if query != "" && !matches(entry, query) {
+				continue
+			}
+			if (category != "" && !strings.EqualFold(category, entry.Category)) ||
+				(location != "" && !strings.Contains(strings.ToLower(entry.Location), location)) ||
+				(kind != "" && !kindMatches(entry.Kind, kind)) {
 				continue
 			}
 			result.Entries = append(result.Entries, ScoredEntry{
@@ -125,15 +152,51 @@ func (r *Reader) Discover(ctx context.Context, req DiscoveryRequest) *DiscoveryR
 				Peer:        peer.DisplayName,
 			})
 		}
+		peer.Entries = []Entry{}
 	}
 	if result.Entries == nil {
 		result.Entries = []ScoredEntry{}
 	}
 	sort.SliceStable(result.Entries, func(a, b int) bool {
-		return strings.ToLower(result.Entries[a].Title) < strings.ToLower(result.Entries[b].Title)
+		left, right := result.Entries[a], result.Entries[b]
+		if lt, rt := strings.ToLower(left.Title), strings.ToLower(right.Title); lt != rt {
+			return lt < rt
+		}
+		if left.Participant != right.Participant {
+			return left.Participant < right.Participant
+		}
+		return left.URL < right.URL
 	})
+	result.Total = len(result.Entries)
+	result.Offset = max(0, req.Offset)
+	result.Limit = min(req.Limit, MaxPageSize)
+	if result.Limit <= 0 {
+		result.Limit = defaultPageSize
+	}
+	start := min(result.Offset, result.Total)
+	result.Entries = result.Entries[start:min(start+result.Limit, result.Total)]
+	byParticipant := make(map[string]*PeerIndex, len(peers))
+	for i := range peers {
+		byParticipant[peers[i].Participant] = &peers[i]
+	}
+	for _, entry := range result.Entries {
+		peer := byParticipant[entry.Participant]
+		peer.Entries = append(peer.Entries, entry.Entry)
+	}
 	result.ElapsedMS = time.Since(started).Milliseconds()
 	return result
+}
+
+func kindMatches(entryKind, filter string) bool {
+	entryKind = strings.ToLower(strings.TrimSpace(entryKind))
+	switch filter {
+	case "offer":
+		return entryKind == "offer" || entryKind == "listing"
+	case "demand":
+		return entryKind == "demand" || entryKind == "requirement"
+	default:
+		return entryKind == filter
+	}
 }
 
 func matches(entry Entry, query string) bool {
