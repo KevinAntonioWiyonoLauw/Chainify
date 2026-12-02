@@ -102,6 +102,7 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `WEBID_FETCH_ALLOWLIST` | Public provider suffixes | Exact hosts/host:ports or dot-prefixed domain suffixes for outbound WebID and Pod requests |
 | `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs merged with the participant registry for discovery |
 | `DISCOVERY_MAX_PARTICIPANTS` | `24` | Maximum indexes read per discovery query, up to 256 |
+| `DISCOVERY_RATE_LIMIT_PER_MINUTE` | `30` | Shared discovery and registration request limit per connecting IP. Clients using the same API proxy share its quota |
 | `REGISTRY_FILE` | `data/registry.json` | File containing registered public index URLs. Production Compose uses the persistent `registry` volume |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |
 | `MAX_PROFILE_BYTES` | `1048576` | Maximum profile document size |

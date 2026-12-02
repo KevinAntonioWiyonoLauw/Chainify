@@ -18,13 +18,14 @@ import (
 
 // Server wires dependencies into an http.Handler.
 type Server struct {
-	cfg      config.Config
-	logger   *slog.Logger
-	resolver *identity.Resolver
-	prober   *pod.Prober
-	listings *listing.Reader
-	registry *registry.Store
-	started  time.Time
+	cfg            config.Config
+	logger         *slog.Logger
+	resolver       *identity.Resolver
+	prober         *pod.Prober
+	listings       *listing.Reader
+	registry       *registry.Store
+	discoveryLimit *rateLimiter
+	started        time.Time
 }
 
 // New builds a Server from its dependencies.
@@ -32,13 +33,17 @@ func New(cfg config.Config, logger *slog.Logger, resolver *identity.Resolver, pr
 	if cfg.DiscoveryMaxParticipants <= 0 {
 		cfg.DiscoveryMaxParticipants = config.DefaultDiscoveryMaxParticipants
 	}
+	if cfg.DiscoveryRateLimit <= 0 {
+		cfg.DiscoveryRateLimit = config.DefaultDiscoveryRateLimit
+	}
 	server := &Server{
-		cfg:      cfg,
-		logger:   logger,
-		resolver: resolver,
-		prober:   prober,
-		registry: participants,
-		started:  time.Now().UTC(),
+		cfg:            cfg,
+		logger:         logger,
+		resolver:       resolver,
+		prober:         prober,
+		registry:       participants,
+		discoveryLimit: &rateLimiter{limit: cfg.DiscoveryRateLimit, windows: make(map[string]rateWindowState)},
+		started:        time.Now().UTC(),
 	}
 	// Discovery reuses the guard and transport already built for identity resolution so a
 	// second outbound path cannot bypass the SSRF policy or the TLS trust settings.
@@ -67,8 +72,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/identity/resolve", s.handleResolve)
 	mux.HandleFunc("POST /api/identity/resolve", s.handleResolve)
 	mux.HandleFunc("GET /api/pod/probe", s.handleProbe)
-	mux.HandleFunc("POST /api/discovery/query", s.handleDiscovery)
-	mux.HandleFunc("POST /api/registry/register", s.handleRegisterParticipant)
+	mux.HandleFunc("POST /api/discovery/query", s.discoveryLimit.apply(s, s.handleDiscovery))
+	mux.HandleFunc("POST /api/registry/register", s.discoveryLimit.apply(s, s.handleRegisterParticipant))
 	mux.HandleFunc("GET /api/registry", s.handleRegistry)
 	mux.HandleFunc("GET /api/listing/verify", s.handleVerify)
 	mux.HandleFunc("POST /api/listing/verify", s.handleVerify)
@@ -100,15 +105,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"service":            "chainify-api",
-		"phase":              2,
-		"allowedOrigins":     s.cfg.AllowedOrigins,
-		"fetchAllowlist":     s.cfg.FetchAllowlist,
-		"fetchTimeoutMs":     s.cfg.FetchTimeout.Milliseconds(),
-		"maxProfileBytes":    s.cfg.MaxProfileBytes,
-		"maxParticipants":    s.cfg.DiscoveryMaxParticipants,
-		"discoveryDirectory": s.discoveryDirectory(),
-		"authoritativeStore": "solid-pod",
+		"service":                     "chainify-api",
+		"phase":                       2,
+		"allowedOrigins":              s.cfg.AllowedOrigins,
+		"fetchAllowlist":              s.cfg.FetchAllowlist,
+		"fetchTimeoutMs":              s.cfg.FetchTimeout.Milliseconds(),
+		"maxProfileBytes":             s.cfg.MaxProfileBytes,
+		"maxParticipants":             s.cfg.DiscoveryMaxParticipants,
+		"discoveryRateLimitPerMinute": s.cfg.DiscoveryRateLimit,
+		"discoveryDirectory":          s.discoveryDirectory(),
+		"authoritativeStore":          "solid-pod",
 		"notes": []string{
 			"This service stores public index addresses, no Pod data or business catalog.",
 			"Pod read/write happens in the browser using the user's Solid-OIDC session.",

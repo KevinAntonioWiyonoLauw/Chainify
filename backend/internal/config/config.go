@@ -13,6 +13,7 @@ import (
 )
 
 const DefaultDiscoveryMaxParticipants = 24
+const DefaultDiscoveryRateLimit = 30
 
 // Config is the resolved runtime configuration for the API service.
 type Config struct {
@@ -41,6 +42,7 @@ type Config struct {
 	// only addresses, never listings, so the node still keeps no business catalog.
 	DiscoveryParticipants    []string
 	DiscoveryMaxParticipants int
+	DiscoveryRateLimit       int
 
 	// RegistryFile stores only public index addresses.
 	RegistryFile string
@@ -66,6 +68,7 @@ func Load() (Config, error) {
 
 		DiscoveryParticipants:    splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
 		DiscoveryMaxParticipants: envInt("DISCOVERY_MAX_PARTICIPANTS", DefaultDiscoveryMaxParticipants),
+		DiscoveryRateLimit:       envInt("DISCOVERY_RATE_LIMIT_PER_MINUTE", DefaultDiscoveryRateLimit),
 		RegistryFile:             envOr("REGISTRY_FILE", "data/registry.json"),
 
 		LogLevel: strings.ToLower(envOr("LOG_LEVEL", "info")),
@@ -93,6 +96,9 @@ func Load() (Config, error) {
 	}
 	if cfg.DiscoveryMaxParticipants < 1 || cfg.DiscoveryMaxParticipants > 256 {
 		return Config{}, fmt.Errorf("DISCOVERY_MAX_PARTICIPANTS must be between 1 and 256")
+	}
+	if cfg.DiscoveryRateLimit < 1 {
+		return Config{}, fmt.Errorf("DISCOVERY_RATE_LIMIT_PER_MINUTE must be positive")
 	}
 	return cfg, nil
 }
