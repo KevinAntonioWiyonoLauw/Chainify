@@ -42,18 +42,20 @@ export function PodGate({ owner, children }: PodGateProps) {
     return (
       <Alert>
         <Lock aria-hidden />
-        <AlertTitle>WebID ini tidak menyatakan Solid storage</AlertTitle>
+        <AlertTitle>
+          {owner.declared ? "Alamat Solid storage tidak valid" : "WebID belum menyatakan Solid storage"}
+        </AlertTitle>
         <AlertDescription>
-          <p>
-            Chainify menulis ke storage yang dideklarasikan profil Anda
-            (<code>pim:storage</code>). Profil {owner.webId} belum
-            menyebutkan alamat yang sah, jadi tidak ada tempat menulis yang
-            bisa dipertanggungjawabkan.
-          </p>
-          <p className="mt-2">
-            Kalau profil Anda memang punya storage, muat ulang halaman: nilai
-            yang bukan URL absolut diabaikan, bukan ditebak.
-          </p>
+          {owner.declared ? (
+            <p>
+              Profil menyatakan <code className="break-all">{owner.declared}</code> sebagai
+              <code> pim:storage</code>. Gunakan URL HTTP(S) absolut yang valid.
+            </p>
+          ) : (
+            <p>
+              Profil {owner.webId} belum menyatakan alamat Pod di <code>pim:storage</code>.
+            </p>
+          )}
         </AlertDescription>
       </Alert>
     );

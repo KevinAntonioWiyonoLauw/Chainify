@@ -22,7 +22,7 @@ export type OwnerState =
    * `session-missing`: the provider sent the browser back without a usable session.
    */
   | { status: "anonymous"; reason: "session-required" | "session-missing" }
-  | { status: "no_storage"; webId: string }
+  | { status: "no_storage"; webId: string; declared?: string }
   | { status: "error"; code: ChainifyErrorCode; message: string }
   | { status: "ready"; webId: string; storage: string };
 
@@ -41,8 +41,13 @@ interface Resolved {
  * surfaces later as an unrelated network failure. It is checked once, here.
  */
 function isStorageUrl(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0) return false;
-  return /^https?:\/\/[^\s]+$/i.test(value);
+  if (typeof value !== "string" || !/^https?:\/\/[^/\s][^\s]*$/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.hostname !== "" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
 }
 
 export function useOwner(session: SolidSessionState): OwnerState {
@@ -58,14 +63,18 @@ export function useOwner(session: SolidSessionState): OwnerState {
         if (cancelled) return;
         const storage = result.storage[0];
         setResolved({
-          webId: result.webId,
+          webId,
           state: isStorageUrl(storage)
             ? { status: "ready", webId: result.webId, storage }
-            : { status: "no_storage", webId: result.webId },
+            : { status: "no_storage", webId: result.webId, declared: storage },
         });
       })
       .catch((cause: unknown) => {
         if (cancelled) return;
+        if (cause instanceof ChainifyApiError && cause.code === "no_storage_declared") {
+          setResolved({ webId, state: { status: "no_storage", webId } });
+          return;
+        }
         setResolved({
           webId,
           state:
