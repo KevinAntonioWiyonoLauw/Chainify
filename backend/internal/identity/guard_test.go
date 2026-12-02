@@ -53,6 +53,68 @@ func TestCheckRejectsHostsOutsideAllowlist(t *testing.T) {
 	}
 }
 
+func TestPublicHostPolicyAppliesToCheckAndDialResolution(t *testing.T) {
+	tests := []struct {
+		name        string
+		allowPublic bool
+		host        string
+		port        string
+		addresses   []string
+		wantErr     error
+	}{
+		{"unlisted public host", true, "provider.example", "443", []string{"8.8.8.8", "2606:4700::1111"}, nil},
+		{"unlisted host in strict mode", false, "provider.example", "443", []string{"8.8.8.8"}, ErrBlockedHost},
+		{"private IP", true, "provider.example", "443", []string{"10.0.0.5"}, ErrBlockedAddress},
+		{"loopback IP", true, "provider.example", "443", []string{"127.0.0.1"}, ErrBlockedAddress},
+		{"link-local IP", true, "provider.example", "443", []string{"169.254.1.1"}, ErrBlockedAddress},
+		{"carrier-grade NAT IP", true, "provider.example", "443", []string{"100.64.0.1"}, ErrBlockedAddress},
+		{"mixed DNS answer", true, "provider.example", "443", []string{"8.8.8.8", "fd00::1"}, ErrBlockedAddress},
+		{"IPv4-mapped loopback", true, "provider.example", "443", []string{"::ffff:127.0.0.1"}, ErrBlockedAddress},
+		{"empty DNS answer", true, "provider.example", "443", nil, ErrBlockedAddress},
+		{"suffix in strict mode", false, "pod.solidcommunity.net", "443", []string{"8.8.8.8"}, nil},
+		{"suffix with internal IP", true, "pod.solidcommunity.net", "443", []string{"127.0.0.1"}, ErrBlockedAddress},
+		{"exact internal host", true, "local-pod.example", "443", []string{"127.0.0.1"}, nil},
+		{"disallowed port", true, "provider.example", "6379", []string{"8.8.8.8"}, ErrBlockedPort},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewGuardWithOptions([]string{".solidcommunity.net", "local-pod.example:443"}, tt.allowPublic)
+			var addresses []net.IPAddr
+			for _, address := range tt.addresses {
+				addresses = append(addresses, net.IPAddr{IP: net.ParseIP(address)})
+			}
+			g.lookupIPAddr = func(_ context.Context, host string) ([]net.IPAddr, error) {
+				if errors.Is(tt.wantErr, ErrBlockedHost) || errors.Is(tt.wantErr, ErrBlockedPort) {
+					t.Fatalf("DNS lookup for rejected host or port: %s", host)
+				}
+				return addresses, nil
+			}
+
+			ctx := context.Background()
+			raw := "https://" + net.JoinHostPort(tt.host, tt.port) + "/profile/card#me"
+			if _, err := g.Check(ctx, raw); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Check(%q) error = %v, want %v", raw, err, tt.wantErr)
+			}
+			ips, err := g.ResolveHost(ctx, tt.host, tt.port)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("ResolveHost(%q, %q) error = %v, want %v", tt.host, tt.port, err, tt.wantErr)
+			}
+			if tt.wantErr != nil && len(ips) != 0 {
+				t.Errorf("ResolveHost returned dial addresses for a rejected host: %v", ips)
+			}
+			if tt.wantErr == nil && len(ips) != len(addresses) {
+				t.Errorf("ResolveHost returned %d addresses, want %d", len(ips), len(addresses))
+			}
+			if len(addresses) == 1 {
+				if got := g.AllowAddress(tt.host, tt.port, addresses[0].IP); got != (tt.wantErr == nil) {
+					t.Errorf("AllowAddress = %v, want %v", got, tt.wantErr == nil)
+				}
+			}
+		})
+	}
+}
+
 func TestCheckRejectsDisallowedPorts(t *testing.T) {
 	g := NewGuard([]string{"localhost"})
 	_, err := g.Check(context.Background(), "http://localhost:6379/")
@@ -93,7 +155,8 @@ func TestIsNonPublicCoversInternalRanges(t *testing.T) {
 	blocked := []string{
 		"127.0.0.1", "10.0.0.5", "172.16.0.5", "192.168.1.5",
 		"169.254.169.254", "0.0.0.0", "100.64.0.1", "224.0.0.1",
-		"::1", "fe80::1",
+		"198.18.0.1", "192.0.2.1", "255.255.255.255",
+		"::1", "fe80::1", "fd00::1", "2001:db8::1", "64:ff9b:1::1",
 	}
 	for _, raw := range blocked {
 		ip := net.ParseIP(raw)
@@ -128,7 +191,7 @@ func TestAllowAddressTrustsOnlyExactHosts(t *testing.T) {
 	}
 }
 
-func TestResolveHostRejectsSuffixHostOnLoopback(t *testing.T) {
+func TestResolveHostAcceptsExplicitLocalProvider(t *testing.T) {
 	g := testGuard()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -151,7 +214,7 @@ func TestNewTransportPinsTheDialerToThePolicy(t *testing.T) {
 	}
 	// A host outside the allowlist must fail before any connection is attempted.
 	_, err := transport.DialContext(context.Background(), "tcp", "internal-service:8080")
-	if err == nil {
-		t.Fatal("DialContext connected to a host outside the allowlist")
+	if !errors.Is(err, ErrBlockedHost) {
+		t.Fatalf("DialContext error = %v, want ErrBlockedHost", err)
 	}
 }

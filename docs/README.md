@@ -308,10 +308,13 @@ Dokumen memakai dua kosakata:
 | GET/POST | `/api/listing/verify` | Pemeriksaan struktural satu dokumen |
 | GET | `/api/listing/document` | Ringkasan satu dokumen |
 
-Semua route yang menerima URL dari pengguna melewati SSRF guard: skema dibatasi
-`http`/`https`, kredensial di URL ditolak, host harus ada di allowlist, dan setiap alamat
-IP hasil resolusi diperiksa. Dialer dipin ke IP yang sudah lolos, sehingga host tidak
-bisa lolos pemeriksaan dengan IP publik lalu menjawab lookup kedua dengan `127.0.0.1`.
+Semua route yang menerima URL dari pengguna melewati SSRF guard. Skema dibatasi ke
+`http`/`https` dan kredensial di URL ditolak. Secara default, host di luar allowlist
+diizinkan jika semua IP hasil resolusinya publik. Atur
+`WEBID_ALLOW_ANY_PUBLIC_HOST=false` untuk mewajibkan kecocokan dengan allowlist.
+Entri allowlist yang menyebut host secara persis dapat memberi akses ke host internal
+yang sengaja dipercaya operator. Saat membuka koneksi, dialer memeriksa ulang DNS
+dan memakai langsung IP yang lolos pemeriksaan.
 
 Browser tidak memanggil `:13001` langsung. Ada proxy same-origin di `/api/*` supaya
 halaman https tidak memicu mixed content dan tidak perlu preflight CORS.

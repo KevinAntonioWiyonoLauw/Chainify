@@ -168,7 +168,7 @@ func (s *Server) writeResolveError(w http.ResponseWriter, r *http.Request, err e
 func resolutionMessage(reason string) string {
 	switch reason {
 	case "ssrf_blocked":
-		return "That WebID host is not on this node's fetch allowlist."
+		return "That WebID URL is not allowed by this node's fetch policy."
 	case "webid_not_found":
 		return "No profile was found at that WebID."
 	case "webid_forbidden":

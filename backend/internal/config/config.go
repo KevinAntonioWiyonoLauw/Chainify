@@ -25,6 +25,9 @@ type Config struct {
 	// Any other entry must match host, or host:port, exactly ("css:3000").
 	FetchAllowlist []string
 
+	// AllowAnyPublicHost permits unlisted hosts that resolve only to public addresses.
+	AllowAnyPublicHost bool
+
 	// FetchTimeout bounds a single outbound WebID fetch.
 	FetchTimeout time.Duration
 
@@ -42,12 +45,18 @@ type Config struct {
 
 // Load reads configuration from the environment and validates it.
 func Load() (Config, error) {
+	allowAnyPublicHost, err := strconv.ParseBool(envOr("WEBID_ALLOW_ANY_PUBLIC_HOST", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("WEBID_ALLOW_ANY_PUBLIC_HOST must be a boolean: %w", err)
+	}
+
 	cfg := Config{
-		Addr:            ":" + envOr("API_PORT", "13001"),
-		AllowedOrigins:  splitList(envOr("ALLOWED_ORIGINS", "http://localhost:13000")),
-		FetchAllowlist:  splitList(envOr("WEBID_FETCH_ALLOWLIST", ".solidcommunity.net,.inrupt.net,.solidweb.org,.solidweb.me,.inrupt.com")),
-		FetchTimeout:    time.Duration(envInt("FETCH_TIMEOUT_MS", 8000)) * time.Millisecond,
-		MaxProfileBytes: int64(envInt("MAX_PROFILE_BYTES", 1<<20)),
+		Addr:               ":" + envOr("API_PORT", "13001"),
+		AllowedOrigins:     splitList(envOr("ALLOWED_ORIGINS", "http://localhost:13000")),
+		FetchAllowlist:     splitList(envOr("WEBID_FETCH_ALLOWLIST", ".solidcommunity.net,.inrupt.net,.solidweb.org,.solidweb.me,.inrupt.com")),
+		AllowAnyPublicHost: allowAnyPublicHost,
+		FetchTimeout:       time.Duration(envInt("FETCH_TIMEOUT_MS", 8000)) * time.Millisecond,
+		MaxProfileBytes:    int64(envInt("MAX_PROFILE_BYTES", 1<<20)),
 
 		DiscoveryParticipants: splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
 

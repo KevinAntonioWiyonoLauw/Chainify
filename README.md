@@ -42,10 +42,9 @@ Two consequences for using a public Pod:
   ACL-based sharing helpers in `frontend/src/lib/solid/resources.ts` report `unsupported`
   there. Reading and writing your own resources still works; peer-to-peer sharing via
   `.acl` does not.
-- **The API must allowlist the provider host** for WebID resolution and Pod probing. The
-  default `WEBID_FETCH_ALLOWLIST` covers `.solidcommunity.net`, `.inrupt.net`,
-  `.solidweb.org`, `.solidweb.me`, and `.inrupt.com`; add the suffix (or exact host) of any
-  other provider you use.
+- **The API accepts public provider hosts by default.** Every resolved address must be
+  public unless the operator has explicitly trusted the host through an exact allowlist
+  entry. Set `WEBID_ALLOW_ANY_PUBLIC_HOST=false` to require an allowlist match.
 
 ## Quick start
 
@@ -99,6 +98,7 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `API_PORT` | `13001` | API listen port |
 | `LAN_HOST` | `192.168.18.9` | Informational: the extra subject alternative name `make cert` requests |
 | `ALLOWED_ORIGINS` | `https://localhost:13000` | Comma-separated browser origins allowed by API CORS |
+| `WEBID_ALLOW_ANY_PUBLIC_HOST` | `true` | Allow unlisted hosts when all resolved addresses are public. Set to `false` to require an allowlist match |
 | `WEBID_FETCH_ALLOWLIST` | Public provider suffixes | Exact hosts/host:ports or dot-prefixed domain suffixes for outbound WebID and Pod requests |
 | `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs the node reads for discovery when a query names none; addresses only, never listings |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |

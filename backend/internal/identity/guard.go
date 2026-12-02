@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -19,10 +20,10 @@ import (
 // The rule set, in order:
 //  1. Only http and https are accepted.
 //  2. Embedded credentials (user:pass@host) are rejected.
-//  3. The host must match the configured allowlist, otherwise it is refused outright.
-//     Discovery is not an arbitrary URL-fetching service; the allowlist is the boundary.
-//  4. Every resolved IP is checked against loopback/private/link-local/multicast ranges
-//     unless the host was explicitly allowlisted (a deliberately named internal host).
+//  3. Only supported ports are accepted. The host must match the allowlist unless
+//     public-host access is enabled.
+//  4. Every resolved IP must be public unless the host is an exact allowlist entry
+//     that the operator deliberately trusted.
 //
 // Redirects are re-validated per hop by the caller (see Resolver), so a public host
 // cannot bounce the request into an internal network.
@@ -41,13 +42,20 @@ var (
 
 // Guard validates outbound URLs against the SSRF policy.
 type Guard struct {
-	allowlist []string
-	resolver  *net.Resolver
+	allowlist          []string
+	allowAnyPublicHost bool
+	lookupIPAddr       func(context.Context, string) ([]net.IPAddr, error)
 }
 
-// NewGuard builds a Guard from host patterns. Patterns beginning with "." match as a
-// domain suffix; everything else must match host or host:port exactly.
+// NewGuard builds a Guard that only accepts hosts matched by the allowlist.
 func NewGuard(allowlist []string) *Guard {
+	return NewGuardWithOptions(allowlist, false)
+}
+
+// NewGuardWithOptions optionally accepts unlisted hosts that resolve only to public IPs.
+// Patterns beginning with "." match a domain suffix. Other entries match a host or
+// host:port exactly and preserve the operator's ability to trust an internal host.
+func NewGuardWithOptions(allowlist []string, allowAnyPublicHost bool) *Guard {
 	cleaned := make([]string, 0, len(allowlist))
 	for _, entry := range allowlist {
 		entry = strings.ToLower(strings.TrimSpace(entry))
@@ -55,7 +63,11 @@ func NewGuard(allowlist []string) *Guard {
 			cleaned = append(cleaned, entry)
 		}
 	}
-	return &Guard{allowlist: cleaned, resolver: net.DefaultResolver}
+	return &Guard{
+		allowlist:          cleaned,
+		allowAnyPublicHost: allowAnyPublicHost,
+		lookupIPAddr:       net.DefaultResolver.LookupIPAddr,
+	}
 }
 
 // NewTransport builds an http.Transport whose dialer re-applies the guard policy at
@@ -138,11 +150,7 @@ func (g *Guard) Check(ctx context.Context, raw string) (*url.URL, error) {
 		return nil, ErrBlockedCredentials
 	}
 
-	hostname := strings.ToLower(parsed.Hostname())
-	if hostname == "" {
-		return nil, ErrBlockedHost
-	}
-
+	hostname := parsed.Hostname()
 	port := parsed.Port()
 	if port == "" {
 		if parsed.Scheme == "https" {
@@ -151,13 +159,9 @@ func (g *Guard) Check(ctx context.Context, raw string) (*url.URL, error) {
 			port = "80"
 		}
 	}
-	if !allowedPort(port) {
-		return nil, ErrBlockedPort
-	}
-
-	explicit, suffix := g.match(hostname, port)
-	if !explicit && !suffix {
-		return nil, ErrBlockedHost
+	explicit, err := g.checkHost(hostname, port)
+	if err != nil {
+		return nil, err
 	}
 
 	// An explicitly allowlisted host is trusted to live where the operator put it, so a
@@ -165,51 +169,56 @@ func (g *Guard) Check(ctx context.Context, raw string) (*url.URL, error) {
 	if explicit {
 		return parsed, nil
 	}
-
-	addrs, err := g.resolver.LookupIPAddr(ctx, hostname)
-	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w", hostname, err)
-	}
-	if len(addrs) == 0 {
-		return nil, ErrBlockedAddress
-	}
-	for _, addr := range addrs {
-		if !g.AllowAddress(hostname, port, addr.IP) {
-			return nil, fmt.Errorf("%w (%s)", ErrBlockedAddress, addr.IP)
-		}
+	if _, err := g.resolveAddresses(ctx, hostname, false); err != nil {
+		return nil, err
 	}
 	return parsed, nil
 }
 
 // AllowAddress reports whether ip may be contacted for host:port under this policy.
-//
-// The HTTP transport calls this at dial time, after DNS has already run, which closes
-// the DNS-rebinding gap: a host that passed Check can no longer answer the second
-// lookup with a loopback or link-local address and get through.
 func (g *Guard) AllowAddress(hostname, port string, ip net.IP) bool {
-	hostname = strings.ToLower(hostname)
-	explicit, _ := g.match(hostname, port)
-	if explicit {
-		return true
-	}
-	return !isNonPublic(ip)
+	explicit, err := g.checkHost(hostname, port)
+	return err == nil && (explicit || !isNonPublic(ip))
 }
 
-// ResolveHost performs the policy-aware lookup used by the transport. It returns the
-// addresses that survive AllowAddress, in resolver order.
+// ResolveHost performs the lookup used by the transport and fails if any address
+// violates the policy, including when a fresh DNS answer differs from Check's.
 func (g *Guard) ResolveHost(ctx context.Context, hostname, port string) ([]net.IP, error) {
-	addrs, err := g.resolver.LookupIPAddr(ctx, hostname)
+	explicit, err := g.checkHost(hostname, port)
 	if err != nil {
 		return nil, err
 	}
+	return g.resolveAddresses(ctx, hostname, explicit)
+}
+
+func (g *Guard) checkHost(hostname, port string) (explicit bool, err error) {
+	if hostname == "" {
+		return false, ErrBlockedHost
+	}
+	if !allowedPort(port) {
+		return false, ErrBlockedPort
+	}
+	explicit, suffix := g.match(strings.ToLower(hostname), port)
+	if !explicit && !suffix && !g.allowAnyPublicHost {
+		return false, ErrBlockedHost
+	}
+	return explicit, nil
+}
+
+func (g *Guard) resolveAddresses(ctx context.Context, hostname string, explicit bool) ([]net.IP, error) {
+	addrs, err := g.lookupIPAddr(ctx, hostname)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", hostname, err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("%w: no addresses for %s", ErrBlockedAddress, hostname)
+	}
 	out := make([]net.IP, 0, len(addrs))
 	for _, addr := range addrs {
-		if g.AllowAddress(hostname, port, addr.IP) {
-			out = append(out, addr.IP)
+		if !explicit && isNonPublic(addr.IP) {
+			return nil, fmt.Errorf("%w (%s)", ErrBlockedAddress, addr.IP)
 		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: every address for %s is outside the policy", ErrBlockedAddress, hostname)
+		out = append(out, addr.IP)
 	}
 	return out, nil
 }
@@ -241,23 +250,41 @@ func allowedPort(port string) bool {
 	}
 }
 
-// isNonPublic reports whether ip is in a range that must never be reached from an
-// allowlisted-domain fetch.
+// These special-purpose prefixes need separate checks because Go's IsGlobalUnicast
+// includes addresses that are reserved, translated, or intended for internal networks.
+var nonPublicPrefixes = [...]netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("3fff::/20"),
+}
+
+var ipv6GlobalUnicast = netip.MustParsePrefix("2000::/3")
+
+// isNonPublic reports whether ip may only be reached through an exact allowlist entry.
 func isNonPublic(ip net.IP) bool {
-	if ip == nil {
+	addr, valid := netip.AddrFromSlice(ip)
+	if !valid {
 		return true
 	}
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
-		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return true
 	}
-	// 100.64.0.0/10 carrier-grade NAT and 0.0.0.0/8 are not covered above.
-	if v4 := ip.To4(); v4 != nil {
-		if v4[0] == 0 {
-			return true
-		}
-		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+	if addr.Is6() && !ipv6GlobalUnicast.Contains(addr) {
+		return true
+	}
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(addr) {
 			return true
 		}
 	}

@@ -40,9 +40,10 @@ func run() error {
 		"addr", cfg.Addr,
 		"origins", cfg.AllowedOrigins,
 		"fetchAllowlist", cfg.FetchAllowlist,
+		"allowAnyPublicHost", cfg.AllowAnyPublicHost,
 	)
 
-	guard := identity.NewGuard(cfg.FetchAllowlist)
+	guard := identity.NewGuardWithOptions(cfg.FetchAllowlist, cfg.AllowAnyPublicHost)
 	resolver := identity.NewResolver(guard, cfg.MaxProfileBytes, cfg.FetchTimeout)
 	prober := pod.NewProber(guard, cfg.FetchTimeout)
 
