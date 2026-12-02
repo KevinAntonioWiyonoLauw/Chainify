@@ -1,6 +1,7 @@
 import { chainifyConfig } from "./config";
 import type {
   ChainifyErrorCode,
+  DiscoveryOptions,
   DiscoveryResponse,
   HealthResponse,
   IdentityResolveResponse,
@@ -209,10 +210,11 @@ export function queryDiscovery(
   participants: readonly string[],
   query: string,
   signal?: AbortSignal,
+  options?: DiscoveryOptions,
 ): Promise<DiscoveryResponse> {
   return request<DiscoveryResponse>("/api/discovery/query", signal, {
     method: "POST",
-    body: { participants, query },
+    body: { participants, query, ...options },
   });
 }
 

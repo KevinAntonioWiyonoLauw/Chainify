@@ -109,6 +109,7 @@ export interface DiscoveryPeer {
   displayName?: string;
   publishedAt?: string;
   entries: DiscoveryEntry[];
+  entryCount?: number;
   fetchedAt?: string;
   statusCode?: number;
   error?: string;
@@ -119,11 +120,22 @@ export interface DiscoveryPeer {
 export interface DiscoveryResponse {
   peers: DiscoveryPeer[];
   entries: DiscoveryEntry[];
+  offset?: number;
+  limit?: number;
+  total?: number;
   /** Plain sentences stating what a merged result does and does not mean. */
   notes: string[];
   /** When the node ran the query. */
   queriedAt: string;
   elapsedMs: number;
+}
+
+export interface DiscoveryOptions {
+  category?: string;
+  location?: string;
+  kind?: string;
+  offset?: number;
+  limit?: number;
 }
 
 export type VerificationResult = "pass" | "warn" | "fail" | "unknown";

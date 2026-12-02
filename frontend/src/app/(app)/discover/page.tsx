@@ -40,11 +40,19 @@ import {
 import { setRfqPrefill } from "@/lib/chainify/handoff";
 import type {
   DiscoveryEntry,
+  DiscoveryOptions,
   DiscoveryResponse,
   VerificationResponse,
 } from "@/lib/chainify/types";
+import { LISTING_CATEGORIES } from "@/lib/chainify/vocab";
 
 const PARTICIPANTS_KEY = "chainify.discovery.participants";
+const PAGE_SIZE = 24;
+const SELECT_CLASS = "h-control-md rounded-control border border-input bg-(--control) px-2.5 text-body";
+
+function entryKey(entry: DiscoveryEntry) {
+  return `${entry.participant}|${entry.url}|${entry.title}`;
+}
 
 function splitLines(value: string): string[] {
   return value
@@ -83,6 +91,9 @@ export default function DiscoverPage() {
   const [directory, setDirectory] = useState<string[] | null>(null);
   const [manualText, setManualText] = useState(initialManual);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [location, setLocation] = useState("");
+  const [kind, setKind] = useState("");
   const [result, setResult] = useState<DiscoveryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -92,6 +103,7 @@ export default function DiscoverPage() {
   );
 
   const autoRan = useRef(false);
+  const applied = useRef<{ targets: string[]; keyword: string; options: DiscoveryOptions } | null>(null);
 
   // The node owns the default directory. Read it once when Discovery opens.
   useEffect(() => {
@@ -117,7 +129,7 @@ export default function DiscoverPage() {
   const directoryLoading = directory === null;
 
   const run = useCallback(
-    async (targets: string[], keyword: string) => {
+    async (targets: string[], keyword: string, options: DiscoveryOptions = {}, offset = 0) => {
       if (targets.length === 0) {
         toast.error("Belum ada peserta untuk dicari.");
         return;
@@ -126,10 +138,18 @@ export default function DiscoverPage() {
       setError(null);
       setVerification(null);
       try {
-        const response = await queryDiscovery(targets, keyword.trim());
-        setResult(response);
+        const response = await queryDiscovery(targets, keyword.trim(), undefined, {
+          ...options, offset, limit: PAGE_SIZE,
+        });
+        applied.current = { targets, keyword, options };
+        setResult((previous) => {
+          if (!previous || offset === 0) return response;
+          const entries = new Map(previous.entries.map((entry) => [entryKey(entry), entry]));
+          for (const entry of response.entries) entries.set(entryKey(entry), entry);
+          return { ...response, entries: [...entries.values()] };
+        });
       } catch (cause) {
-        setResult(null);
+        if (offset === 0) setResult(null);
         setError(
           cause instanceof ChainifyApiError
             ? `${cause.message} (${cause.code})`
@@ -153,7 +173,14 @@ export default function DiscoverPage() {
   const runManual = () => {
     autoRan.current = true;
     window.localStorage.setItem(PARTICIPANTS_KEY, manualText);
-    void run(participants, query);
+    void run(participants, query, { category, location, kind });
+  };
+  const nextOffset = (result?.offset ?? 0) + (result?.limit ?? PAGE_SIZE);
+  const more = result?.total !== undefined && nextOffset < result.total;
+  const loadMore = () => {
+    const current = applied.current;
+    if (!current || !more || running) return;
+    void run(current.targets, current.keyword, current.options, nextOffset);
   };
 
   const verify = async (entry: DiscoveryEntry) => {
@@ -213,13 +240,13 @@ export default function DiscoverPage() {
         <div className="flex items-center gap-2">
           {result && (
             <Badge variant="outline" className="font-normal">
-              {result.entries.length} entri · {result.peers.length} peserta
+              {result.entries.length} dari {result.total ?? result.entries.length} entri · {result.peers.length} peserta
             </Badge>
           )}
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void run(participants, query)}
+            onClick={runManual}
             disabled={running || participants.length === 0}
           >
             <RefreshCw aria-hidden className={running ? "animate-spin" : undefined} />
@@ -261,6 +288,28 @@ export default function DiscoverPage() {
               )}
               {running ? "Membaca…" : "Cari"}
             </Button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="discovery-category">Kategori</Label>
+              <select id="discovery-category" className={SELECT_CLASS} value={category} onChange={(event) => setCategory(event.target.value)}>
+                <option value="">Semua kategori</option>
+                {LISTING_CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="discovery-location">Lokasi</Label>
+              <Input id="discovery-location" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Bandung" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="discovery-kind">Jenis</Label>
+              <select id="discovery-kind" className={SELECT_CLASS} value={kind} onChange={(event) => setKind(event.target.value)}>
+                <option value="">Semua jenis</option>
+                <option value="offer">Penawaran</option>
+                <option value="demand">Permintaan</option>
+              </select>
+            </div>
           </div>
 
           <details className="group rounded-control border border-border">
@@ -333,7 +382,7 @@ export default function DiscoverPage() {
         </Alert>
       )}
 
-      {running && (
+      {running && !result && (
         <div className="grid-cards" aria-label="Memuat hasil">
           <Skeleton className="h-32 w-full rounded-xl" />
           <Skeleton className="h-32 w-full rounded-xl" />
@@ -400,7 +449,7 @@ export default function DiscoverPage() {
         </Card>
       )}
 
-      {!running && result && (
+      {result && (
         <>
           <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -436,7 +485,7 @@ export default function DiscoverPage() {
                   </div>
                   {peer.reachable ? (
                     <p className="mt-3 text-caption text-muted-foreground">
-                      {peer.entries.length} entri
+                      {peer.entryCount ?? peer.entries.length} entri
                       {peer.publishedAt
                         ? ` · index dibuat ${new Date(peer.publishedAt).toLocaleDateString("id-ID")}`
                         : ""}
@@ -471,7 +520,7 @@ export default function DiscoverPage() {
             ) : (
               <div className="grid-cards">
                 {result.entries.map((entry) => (
-                  <Card key={`${entry.participant}|${entry.url}|${entry.title}`} size="sm">
+                  <Card key={entryKey(entry)} size="sm">
                     <CardHeader>
                       <CardTitle>{entry.title}</CardTitle>
                       <CardDescription>
@@ -548,6 +597,11 @@ export default function DiscoverPage() {
                   </Card>
                 ))}
               </div>
+            )}
+            {more && (
+              <Button variant="outline" className="self-center" onClick={loadMore} disabled={running}>
+                {running ? "Memuat…" : "Muat lebih banyak"}
+              </Button>
             )}
           </section>
 
