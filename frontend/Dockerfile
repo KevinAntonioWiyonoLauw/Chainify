@@ -17,6 +17,7 @@ CMD ["bun", "run", "dev", "--", "--hostname", "0.0.0.0"]
 # Next 16.4.5's page-data loader cannot execute its CommonJS runtime under Bun 1.3.13.
 # Bun still installs the lockfile and runs dev; Node executes the production build.
 FROM node:22-alpine AS builder
+WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
