@@ -26,6 +26,7 @@ export const CFY_TERMS = {
   visibility: "cfy:visibility",
   generalLocation: "cfy:generalLocation",
   minimumOrder: "cfy:minimumOrder",
+  neededBy: "cfy:neededBy",
   ownerWebId: "cfy:ownerWebId",
   kind: "cfy:kind",
   issuer: "cfy:issuer",
@@ -177,6 +178,23 @@ export interface EvidenceCredential {
   sharedWith: string[];
   visibility: Visibility;
   createdAt: string;
+  sourceUrl: string;
+}
+
+export interface Requirement {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  quantity: string;
+  unit: ListingUnit;
+  targetPrice: string;
+  currency: string;
+  location: string;
+  neededBy: string;
+  visibility: Visibility;
+  createdAt: string;
+  updatedAt: string;
   sourceUrl: string;
 }
 

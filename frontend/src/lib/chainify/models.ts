@@ -16,6 +16,7 @@ import {
   type Listing,
   type ListingKind,
   type ListingUnit,
+  type Requirement,
   type RfqDelivery,
   type RfqStatus,
   type RfqThread,
@@ -162,6 +163,52 @@ export function documentToListing(raw: string, sourceUrl: string): Listing {
     visibility: visibilityOf(readString(node, CFY_TERMS.visibility)),
     updatedAt: safeTimestamp(readString(node, SCHEMA_TERMS.dateModified)),
     createdAt: safeTimestamp(readString(node, SCHEMA_TERMS.dateCreated)),
+    sourceUrl,
+  };
+}
+
+export function requirementToDocument(requirement: Requirement): string {
+  const node: JsonLdNode = {
+    "@context": CHAINIFY_CONTEXT,
+    "@id": requirement.sourceUrl,
+    "@type": SCHEMA_TERMS.Demand,
+    [CFY_TERMS.kind]: "requirement",
+    [SCHEMA_TERMS.name]: requirement.title,
+    [SCHEMA_TERMS.category]: requirement.category,
+    [SCHEMA_TERMS.description]: requirement.description,
+    [SCHEMA_TERMS.quantitativeValue]: {
+      "@type": SCHEMA_TERMS.QuantitativeValue,
+      [SCHEMA_TERMS.value]: requirement.quantity,
+      [SCHEMA_TERMS.unitText]: requirement.unit,
+    },
+    [CFY_TERMS.generalLocation]: requirement.location,
+    [CFY_TERMS.neededBy]: requirement.neededBy,
+    [CFY_TERMS.visibility]: requirement.visibility,
+    [SCHEMA_TERMS.dateCreated]: requirement.createdAt,
+    [SCHEMA_TERMS.dateModified]: requirement.updatedAt,
+    [SCHEMA_TERMS.priceCurrency]: requirement.currency || "IDR",
+  };
+  if (requirement.targetPrice) node[SCHEMA_TERMS.price] = requirement.targetPrice;
+  return serializeDocument(node);
+}
+
+export function documentToRequirement(raw: string, sourceUrl: string): Requirement {
+  const { node } = parseDocument(raw);
+  const quantity = readQuantity(node, SCHEMA_TERMS.quantitativeValue);
+  return {
+    id: sourceUrl.split("/").pop()?.replace(/\.jsonld$/, "") ?? "",
+    title: readString(node, SCHEMA_TERMS.name),
+    category: readString(node, SCHEMA_TERMS.category),
+    description: readString(node, SCHEMA_TERMS.description),
+    quantity: quantity.value,
+    unit: unitOf(quantity.unit),
+    targetPrice: readString(node, SCHEMA_TERMS.price),
+    currency: readString(node, SCHEMA_TERMS.priceCurrency) || "IDR",
+    location: readString(node, CFY_TERMS.generalLocation),
+    neededBy: readString(node, CFY_TERMS.neededBy),
+    visibility: visibilityOf(readString(node, CFY_TERMS.visibility)),
+    createdAt: safeTimestamp(readString(node, SCHEMA_TERMS.dateCreated)),
+    updatedAt: safeTimestamp(readString(node, SCHEMA_TERMS.dateModified)),
     sourceUrl,
   };
 }

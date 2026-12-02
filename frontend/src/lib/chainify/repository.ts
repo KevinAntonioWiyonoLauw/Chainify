@@ -11,11 +11,13 @@ import {
   documentToListing,
   documentToProfile,
   documentToPublicIndex,
+  documentToRequirement,
   documentToRfq,
   evidenceToDocument,
   listingToDocument,
   profileToDocument,
   publicIndexToDocument,
+  requirementToDocument,
   rfqToDocument,
   type PublicIndexEntry,
 } from "./models";
@@ -29,6 +31,7 @@ import {
   type EvidenceCredential,
   type Listing,
   type PodPaths,
+  type Requirement,
   type RfqDelivery,
   type RfqThread,
 } from "./vocab";
@@ -180,6 +183,36 @@ export async function saveListing(
 export async function deleteListing(ctx: RepositoryContext, id: string): Promise<void> {
   const paths = podPaths(ctx.storage);
   await deleteDocument(toResourceUrl(paths.listings, id));
+}
+
+export type RequirementInput = Omit<Requirement, "id" | "sourceUrl" | "updatedAt" | "createdAt">
+  & Partial<Pick<Requirement, "id" | "createdAt">>;
+
+export async function listRequirements(
+  ctx: RepositoryContext,
+): Promise<{ requirements: Requirement[]; skipped: string[] }> {
+  const { items, skipped } = await readAll(podPaths(ctx.storage).requirements, documentToRequirement);
+  return { requirements: items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), skipped };
+}
+
+export async function saveRequirement(ctx: RepositoryContext, input: RequirementInput): Promise<Requirement> {
+  const paths = await preparePod(ctx.storage);
+  const id = input.id ?? uniqueSlug(input.title, "requirement");
+  const updatedAt = nowIso();
+  const requirement: Requirement = {
+    ...input,
+    id,
+    currency: input.currency || "IDR",
+    sourceUrl: toResourceUrl(paths.requirements, id),
+    updatedAt,
+    createdAt: input.createdAt ?? updatedAt,
+  };
+  await writeDocument(requirement.sourceUrl, requirementToDocument(requirement));
+  return requirement;
+}
+
+export async function deleteRequirement(ctx: RepositoryContext, id: string): Promise<void> {
+  await deleteDocument(toResourceUrl(podPaths(ctx.storage).requirements, id));
 }
 
 /* ---------------------------------------------------------------------------

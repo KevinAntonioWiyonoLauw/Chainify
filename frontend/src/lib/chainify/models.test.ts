@@ -4,11 +4,13 @@ import {
   documentToListing,
   documentToProfile,
   documentToPublicIndex,
+  documentToRequirement,
   documentToRfq,
   evidenceToDocument,
   listingToDocument,
   profileToDocument,
   publicIndexToDocument,
+  requirementToDocument,
   rfqToDocument,
   type PublicIndex,
 } from "./models";
@@ -16,6 +18,7 @@ import type {
   BusinessProfile,
   EvidenceCredential,
   Listing,
+  Requirement,
   RfqThread,
 } from "./vocab";
 import { CFY_TERMS, SCHEMA_TERMS } from "./vocab";
@@ -84,6 +87,29 @@ const rfq: RfqThread = {
   role: "buyer",
   sourceUrl: "https://pod.example/alice/chainify/rfq/permintaan-kopi-abc123.jsonld",
 };
+
+describe("requirement mapping", () => {
+  const requirement: Requirement = {
+    id: "kopi", title: "Butuh kopi", category: "Bahan baku pangan",
+    description: "Kopi Arabika", quantity: "4", unit: "kg", targetPrice: "100000",
+    currency: "IDR", location: "Bandung", neededBy: "2026-12-05", visibility: "discoverable",
+    createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z",
+    sourceUrl: "https://pod.example/alice/chainify/requirements/kopi.jsonld",
+  };
+
+  it("round-trips the fields as schema:Demand", () => {
+    const raw = requirementToDocument(requirement);
+    expect(JSON.parse(raw)["@type"]).toBe(SCHEMA_TERMS.Demand);
+    expect(documentToRequirement(raw, requirement.sourceUrl)).toEqual(requirement);
+  });
+
+  it("defaults to private without an explicit discoverable flag", () => {
+    const raw = JSON.stringify({ "@id": requirement.sourceUrl, [SCHEMA_TERMS.name]: "Butuh kopi" });
+    expect(documentToRequirement(raw, requirement.sourceUrl)).toMatchObject({
+      id: "kopi", targetPrice: "", currency: "IDR", visibility: "private",
+    });
+  });
+});
 
 describe("profile mapping", () => {
   it("uses the WebID as the subject, not the document URL", () => {
