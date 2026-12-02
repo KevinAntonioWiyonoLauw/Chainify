@@ -15,7 +15,7 @@
 
 import { useCallback, useMemo } from "react";
 import Link from "next/link";
-import { FileJson2, FileText, Handshake, Package, ShieldCheck } from "lucide-react";
+import { FileJson2, FileText, Handshake, Package, ShieldCheck, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -31,6 +31,7 @@ import {
   listEvidence,
   listListings,
   listRfq,
+  loadProfile,
   parsePublicIndex,
   type RepositoryContext,
 } from "@/lib/chainify/repository";
@@ -48,6 +49,7 @@ export interface PodSummary {
   indexUpdatedAt: string | null;
   /** True when the index is missing, which is not the same as "empty". */
   indexMissing: boolean;
+  profileDiscoverable: boolean;
 }
 
 async function readIndex(url: string): Promise<PublicIndex | null> {
@@ -66,13 +68,14 @@ export async function loadPodSummary(
   ctx: RepositoryContext,
 ): Promise<PodSummary> {
   const paths = podPaths(ctx.storage);
-  const [listingResult, evidenceResult, buyerResult, sellerResult, index] =
+  const [listingResult, evidenceResult, buyerResult, sellerResult, index, profile] =
     await Promise.all([
       listListings(ctx).catch(emptyListing),
       listEvidence(ctx).catch(emptyEvidence),
       listRfq(ctx, "buyer").catch(emptyRfq),
       listRfq(ctx, "seller").catch(emptyRfq),
       readIndex(paths.publicIndex),
+      loadProfile(ctx).catch(() => null),
     ]);
 
   const threads = [...buyerResult.threads, ...sellerResult.threads];
@@ -87,6 +90,7 @@ export async function loadPodSummary(
     indexEntries: index?.entries.length ?? 0,
     indexUpdatedAt: index?.publishedAt ?? null,
     indexMissing: index === null,
+    profileDiscoverable: profile?.discoverable === true,
   };
 }
 
@@ -159,6 +163,18 @@ export function PodSummaryCard({ ctx }: { ctx: RepositoryContext }) {
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {!loading && value && (!value.profileDiscoverable || value.indexEntries === 0) && (
+          <div className="surface-quiet flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Toko Anda belum terbuka</p>
+              <p className="text-caption text-muted-foreground">Terbitkan profil dan aktifkan penerimaan RFQ.</p>
+            </div>
+            <Link href="/profile#profile-name" className={buttonVariants({ size: "sm" })}>
+              <Store aria-hidden />
+              Buka Toko
+            </Link>
+          </div>
+        )}
         {loading || !value ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Skeleton className="h-24 w-full rounded-control" />

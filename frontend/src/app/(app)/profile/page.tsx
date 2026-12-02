@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Building2, Save, Send } from "lucide-react";
+import { Building2, Save, Send, Store } from "lucide-react";
 import { EmptyState } from "@/components/chainify/empty-state";
 import { PodGate } from "@/components/chainify/pod-gate";
 import {
@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
   loadProfile,
+  openShop,
   publishIndex,
   saveProfile,
 } from "@/lib/chainify/repository";
@@ -55,7 +56,7 @@ export default function ProfilePage() {
   const session = useSolidSession();
   const owner = useOwner(session);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  const [busy, setBusy] = useState<"save" | "publish" | null>(null);
+  const [busy, setBusy] = useState<"save" | "publish" | "shop" | null>(null);
 
   useEffect(() => {
     if (owner.status !== "ready") return;
@@ -142,6 +143,48 @@ export default function ProfilePage() {
       toast.error("Public index gagal ditulis.", {
         description: errorText(cause),
       });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onOpenShop = async () => {
+    if (!profile || owner.status !== "ready") return;
+    if (!profile.name.trim()) {
+      document.getElementById("profile-name")?.focus();
+      toast.error("Isi nama usaha untuk membuka toko.");
+      return;
+    }
+    setBusy("shop");
+    try {
+      const ctx = { storage: owner.storage, webId: owner.webId };
+      const result = await openShop(ctx, profile);
+      if (result.profile.status === "error") {
+        toast.error("Profil gagal disimpan.", { description: result.profile.message });
+        return;
+      }
+      const saved = await loadProfile(ctx).catch(() => null);
+      setProfile(saved ?? { ...profile, discoverable: true, updatedAt: new Date().toISOString() });
+      const index = result.index;
+      const inbox = result.inbox;
+      const indexReady = index.status === "ok" && index.value.registered;
+      const inboxReady = inbox.status === "ok" &&
+        (inbox.value === "created" || inbox.value === "already-present");
+      const indexStatus = index.status === "error" ? index.message
+        : index.status === "skipped" ? "dilewati"
+          : indexReady ? "terdaftar" : index.value.publicRead === "unsupported"
+            ? "WAC tidak didukung" : index.value.publicRead === "no-control"
+              ? "izin ACL tidak bisa diubah" : "publik, belum terdaftar";
+      const inboxStatus = inbox.status === "error" ? inbox.message
+        : inbox.status === "skipped" ? "dilewati"
+          : inboxReady ? "siap menerima RFQ" : inbox.value === "unsupported"
+            ? "WAC tidak didukung" : "izin ACL tidak bisa diubah";
+      const description = `Profil tersimpan. Indeks: ${indexStatus}. Inbox: ${inboxStatus}.`;
+      if (indexReady && inboxReady) {
+        toast.success("Toko dibuka.", { description });
+      } else {
+        toast.warning("Toko belum sepenuhnya siap.", { description });
+      }
     } finally {
       setBusy(null);
     }
@@ -340,7 +383,11 @@ export default function ProfilePage() {
                       </label>
 
                       <div className="action-rail">
-                        <Button onClick={() => void onSave()} disabled={busy !== null}>
+                        <Button onClick={() => void onOpenShop()} disabled={busy !== null}>
+                          <Store aria-hidden />
+                          {busy === "shop" ? "Membuka toko…" : "Buka Toko"}
+                        </Button>
+                        <Button variant="outline" onClick={() => void onSave()} disabled={busy !== null}>
                           <Save aria-hidden />
                           {busy === "save" ? "Menyimpan…" : "Simpan profil"}
                         </Button>
