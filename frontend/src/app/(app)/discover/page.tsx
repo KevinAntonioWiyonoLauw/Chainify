@@ -93,7 +93,7 @@ export default function DiscoverPage() {
 
   const autoRan = useRef(false);
 
-  // The node owns the default directory (DISCOVERY_PARTICIPANTS). Read it once.
+  // The node owns the default directory. Read it once when Discovery opens.
   useEffect(() => {
     const controller = new AbortController();
     getMeta(controller.signal)
@@ -234,8 +234,8 @@ export default function DiscoverPage() {
             Cari di seluruh peserta
           </CardTitle>
           <CardDescription>
-            Hasil muncul otomatis dari daftar peserta node. Saring dengan kata
-            kunci, atau tambah peserta lain di bawah.
+            Hasil muncul otomatis dari daftar peserta node. Gunakan kata kunci
+            untuk menyaring hasil.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -264,7 +264,7 @@ export default function DiscoverPage() {
 
           <details className="group rounded-control border border-border">
             <summary className="cursor-pointer list-none px-3 py-2 text-caption font-medium text-muted-foreground marker:hidden">
-              Peserta ({participants.length}) · kelola
+              Opsi lanjutan · peserta ({participants.length})
             </summary>
             <div className="flex flex-col gap-3 border-t border-border p-3">
               <div className="flex flex-col gap-1">
@@ -273,7 +273,7 @@ export default function DiscoverPage() {
                   <Skeleton className="h-4 w-2/3" />
                 ) : directoryList.length === 0 ? (
                   <p className="text-caption text-muted-foreground">
-                    Node belum punya direktori peserta (DISCOVERY_PARTICIPANTS).
+                    Belum ada indeks terdaftar di node.
                   </p>
                 ) : (
                   <ul className="flex flex-col gap-1">
@@ -289,7 +289,7 @@ export default function DiscoverPage() {
                 )}
               </div>
               <div className="flex flex-col gap-2 border-t border-border pt-3">
-                <Label htmlFor="participants">Tambah peserta (URL public index, satu per baris)</Label>
+                <Label htmlFor="participants">Tambahkan URL indeks (opsional, satu per baris)</Label>
                 <textarea
                   id="participants"
                   className="obsidian-scroll min-h-24 w-full resize-y rounded-control border border-input bg-(--control) p-2.5 font-mono text-mono-caption text-foreground shadow-control outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -343,7 +343,8 @@ export default function DiscoverPage() {
         <EmptyState
           icon={Compass}
           title="Belum ada peserta"
-          description="Node ini belum dikonfigurasi dengan direktori peserta. Tambahkan URL public index di bagian Peserta, atau minta admin mengisi DISCOVERY_PARTICIPANTS di node."
+          description="Indeks publik toko yang terdaftar akan muncul otomatis di sini."
+          action={<Link className={buttonVariants({ variant: "outline" })} href="/profile">Buka Toko</Link>}
         />
       )}
 

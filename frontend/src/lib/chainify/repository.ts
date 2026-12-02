@@ -3,7 +3,7 @@
  *
  * All business records live in the signed-in owner's Pod; this module is the only
  * place that knows how they are named, listed, and written. It reads through the
- * session fetch and never calls the Chainify node.
+ * session fetch. The node is only contacted for identity resolution and registration.
  */
 
 import {
@@ -19,7 +19,7 @@ import {
   rfqToDocument,
   type PublicIndexEntry,
 } from "./models";
-import { resolveIdentity } from "./api";
+import { registerParticipant, resolveIdentity } from "./api";
 import { MalformedDocumentError } from "./rdf";
 import {
   POD_CONTAINERS,
@@ -604,6 +604,7 @@ export async function publishIndex(ctx: RepositoryContext): Promise<{
   entries: number;
   url: string;
   publicRead: AclShareResult;
+  registered: boolean;
 }> {
   const paths = await preparePod(ctx.storage);
 
@@ -651,7 +652,15 @@ export async function publishIndex(ctx: RepositoryContext): Promise<{
   // `unsupported` and the page tells the owner to use its own sharing control.
   const publicRead = await makeResourcePublic(paths.publicIndex, paths.publicDir);
 
-  return { entries: entries.length, url: paths.publicIndex, publicRead };
+  let registered = false;
+  if (publicRead === "created" || publicRead === "already-present") {
+    try {
+      registered = (await registerParticipant(paths.publicIndex)).registered === true;
+    } catch {
+      // The Pod write already succeeded. The caller can report the directory status.
+    }
+  }
+  return { entries: entries.length, url: paths.publicIndex, publicRead, registered };
 }
 
 /** Reads a public index without needing to be its owner (used for peer previews). */

@@ -165,6 +165,17 @@ export function getMeta(signal?: AbortSignal): Promise<MetaResponse> {
   return request<MetaResponse>("/api/meta", signal);
 }
 
+export function registerParticipant(indexUrl: string): Promise<{
+  registered: boolean;
+  indexUrl: string;
+  alreadyPresent: boolean;
+}> {
+  return request("/api/registry/register", undefined, {
+    method: "POST",
+    body: { indexUrl },
+  });
+}
+
 export function resolveIdentity(
   webId: string,
   signal?: AbortSignal,

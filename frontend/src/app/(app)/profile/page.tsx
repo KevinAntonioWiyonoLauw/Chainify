@@ -127,6 +127,9 @@ export default function ProfilePage() {
         toast.success("Public index diperbarui dan bisa dibaca publik.", {
           description: `${result.entries} entri ditulis ke ${result.url}`,
         });
+        if (!result.registered) {
+          toast.warning("Indeks belum terdaftar di direktori node.");
+        }
       } else {
         toast.warning("Public index ditulis, tapi masih privat.", {
           description:
