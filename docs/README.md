@@ -61,13 +61,29 @@ untuk setiap URL yang berasal dari pengguna.
 
 ### Port dan layanan
 
-| Layanan | Alamat | Catatan |
+| Layanan | Alamat lokal | Catatan |
 |---|---|---|
 | Web app | <https://localhost:13000> | TLS wajib: Solid-OIDC DPoP butuh secure context |
-| Go API | <http://localhost:13001> | Plain http, diakses lewat proxy same-origin |
+| Go API | <http://localhost:13001> | Plain http, diakses lewat proxy same-origin di `/api/*` |
 
 Tidak ada provider Solid lokal. Aplikasi masuk ke provider Solid publik (misalnya
 `solidcommunity.net` atau Inrupt PodSpaces) lewat registrasi klien dinamis.
+
+### Deployment live
+
+Versi produksi berjalan di Railway sebagai dua service, masing-masing dari Dockerfile
+sendiri:
+
+| Service | Sumber | URL |
+|---|---|---|
+| Web (`Chainify`) | `frontend/Dockerfile` | <https://chainify-production.up.railway.app> |
+| API (`Chainify-API`) | `backend/Dockerfile` | <https://chainify-api-production.up.railway.app> |
+
+Browser hanya menghubungi origin web; proxy `/api/*` meneruskan ke API. Karena Railway
+mengekspos satu alamat publik per service, API dan web dikonfigurasi lewat origin publik
+masing-masing (`ALLOWED_ORIGINS`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_BASE_URL`).
+Registry disimpan di volume persisten yang di-mount ke API. Detail variabel dan langkah
+deploy ada di [README root](../README.md#live-deployment-railway).
 
 ---
 
@@ -243,6 +259,16 @@ Alurnya di halaman `/discover`:
 Hasilnya disertai asal-usul tiap baris: index mana yang mengeluarkannya, kapan dibaca,
 dan status HTTP-nya. API tidak menyimpan hasilnya.
 
+**Pagination dan filter.** `POST /api/discovery/query` menerima `offset` dan `limit`
+(maksimal **100** per halaman) serta filter `query`, `category`, `location`, dan `kind`.
+UI memuat bertahap ("muat lagi") alih-alih menampilkan seluruh hasil sekaligus.
+
+**Rate limit.** Endpoint discovery dan registrasi dibatasi per klien (default **30**
+permintaan/menit, lihat `DISCOVERY_RATE_LIMIT_PER_MINUTE`). Bila web berada di balik proxy
+bersama (misalnya edge HTTP Railway), set `DISCOVERY_PROXY_SECRET` yang sama di web dan API
+plus `CHAINIFY_TRUST_PROXY_IP=true` di web supaya kuota tetap dihitung per klien, bukan per
+alamat proxy.
+
 ### 3.8 Bukti
 
 Bukti adalah catatan klaim, bukan kredensial terverifikasi. Aplikasi membaca dokumennya
@@ -318,8 +344,13 @@ Entri allowlist yang menyebut host secara persis dapat memberi akses ke host int
 yang sengaja dipercaya operator. Saat membuka koneksi, dialer memeriksa ulang DNS
 dan memakai langsung IP yang lolos pemeriksaan.
 
-Browser tidak memanggil `:13001` langsung. Ada proxy same-origin di `/api/*` supaya
-halaman https tidak memicu mixed content dan tidak perlu preflight CORS.
+Browser tidak memanggil `:13001` langsung. Ada proxy same-origin di `/api/*`
+(`frontend/src/app/api/[...rest]/route.ts`) supaya halaman https tidak memicu mixed
+content dan tidak perlu preflight CORS.
+
+Route discovery dan registrasi memakai **rate limit per klien** (default 30/menit). Saat
+web berada di balik proxy bersama, kuota per klien hanya benar bila proxy menandatangani
+IP klien memakai `DISCOVERY_PROXY_SECRET` yang sama di web dan API (lihat §3.7).
 
 ---
 
@@ -332,11 +363,13 @@ halaman https tidak memicu mixed content dan tidak perlu preflight CORS.
 | `/dashboard` | Ringkasan Pod: jumlah listing, bukti, RFQ, status index |
 | `/profile` | Profil usaha, satu dokumen di Pod |
 | `/listings` | Penawaran dan permintaan milik sendiri; atur public/private per item |
+| `/requirements` | Permintaan (demand) milik sendiri; bisa dibuat discoverable agar muncul di index publik |
 | `/discover` | Jelajah listing publik; tombol **Tanya penjual** membuka RFQ terisi |
 | `/evidence` | Bukti dan kontrol berbagi; bisa diisi otomatis dari thread RFQ |
 | `/rfq` | Daftar percakapan; tombol **Buat bukti transaksi** membuka draf bukti |
 | `/inbox` | Dokumen (RFQ) yang dikirim pihak lain ke Pod Anda |
 | `/pod` | Status akses Pod dan identitas sesi |
+| `/diagnostics` | Status node (`/api/meta`, `/healthz`) dan probe konektivitas Pod |
 
 Alur antar-halaman (penjual → pembeli → RFQ → bukti) dijelaskan di [§3.1](#31-peta-alur-jual-beli-end-to-end).
 
@@ -345,9 +378,13 @@ Alur antar-halaman (penjual → pembeli → RFQ → bukti) dijelaskan di [§3.1]
 ## 7. Menjalankan
 
 ```bash
-make dev            # API + web, dengan TLS lokal
+make dev            # API + web lokal, dengan TLS lokal
 make test           # tes frontend dan backend
 ```
+
+Untuk mencoba tanpa memasang apa pun, versi live ada di
+<https://chainify-production.up.railway.app>. Cara men-deploy ke Railway (variabel,
+volume, `RAILWAY_RUN_UID`) ada di [README root](../README.md#live-deployment-railway).
 
 Pemeriksaan wajib sebelum commit:
 
@@ -380,29 +417,35 @@ jalur yang mengizinkan klaim "dokumen ini benar".
 sudah diunduh pihak lain tetap ada di luar kendali Pod ini, dan UI mengatakannya
 terus terang.
 
-**Belum ada rate limit per klien.** Batas `24` peserta membatasi fan-out per query, tapi
-endpoint itu sendiri bisa dipanggil berulang.
+**Rate limit bersifat best-effort, bukan jaminan.** Discovery dan registrasi dibatasi per
+klien (default 30/menit). Di balik proxy bersama, kuota hanya benar bila
+`DISCOVERY_PROXY_SECRET` di-set; tanpa itu, semua klien berbagi alamat proxy dan berbagi
+satu kuota. Batas ini juga per proses, bukan lintas banyak replika.
 
-**Belum ada pagination pada discovery.** Satu query mengembalikan seluruh hasil dalam
-satu respons.
+**Pagination ada di level respons, bukan pengambilan bertahap.** Discovery mendukung
+`offset`/`limit` (maksimal 100 per halaman), tetapi node tetap membaca seluruh index peserta
+pada satu query lalu memotong hasilnya; ia tidak berhenti lebih awal ketika halaman sudah
+penuh.
 
 **RFC 9421 / tanda tangan HTTP belum dipakai.** Autentikasi antar layanan masih
 mengandalkan DPoP dari browser.
 
 ---
 
-## 9. Pekerjaan yang tersedia
+## 9. Pekerjaan dan backlog
 
-Daftar fitur, perbaikan, dan tes yang belum dikerjakan — beserta file dan kriteria
-selesainya — ada di [`kontribusi/BACKLOG.md`](./kontribusi/BACKLOG.md). Aturan kode dan
-commit ada di [`kontribusi/KONVENSI.md`](./kontribusi/KONVENSI.md).
+Aturan kode dan commit ada di [`kontribusi/KONVENSI.md`](./kontribusi/KONVENSI.md);
+[`kontribusi/BACKLOG.md`](./kontribusi/BACKLOG.md) memuat daftar item beserta file dan
+kriteria selesainya.
 
-Ringkasnya:
+Backlog awal sudah tuntas di kode:
 
-- **Fitur** — halaman permintaan (requirements) belum ada, padahal container-nya sudah
-  dibuat di setiap Pod dan halaman depan sudah menjanjikannya. Halaman diagnostik node
-  juga belum ada meski datanya sudah tersedia.
-- **Fix** — enam cacat terverifikasi: pesan storage yang menyesatkan, field error yang
-  dibuang, dua probe dengan bahasa kegagalan berbeda, loader yang berkedip, dan parser
-  anggota container yang terlalu longgar.
-- **Tes** — `repository.ts` berisi 611 baris dan belum punya satu tes pun.
+- **Fitur** — halaman permintaan (`/requirements`) dan halaman diagnostik (`/diagnostics`)
+  sudah ada, termasuk publikasi demand `discoverable` ke index dan entri navigasinya.
+- **Fix** — nilai storage mentah kini ditampilkan, penyebab gagal probe dibedakan, loader
+  tidak lagi berkedip, dan parser anggota container membatasi diri ke `ldp:contains`.
+- **Tes** — `repository.ts` kini punya tes (termasuk fixture Pod), ditambah tes backend
+  untuk guard SSRF, parser Turtle, registry, dan rate limit.
+
+Area yang sengaja tidak disentuh tanpa koordinasi (DPoP di sisi server, dan keputusan
+origin publik untuk login) dijelaskan di akhir `BACKLOG.md`.

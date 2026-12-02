@@ -1,4 +1,9 @@
-# Backlog Chainify
+﻿# Backlog Chainify
+
+> **Status (per akhir fase ini):** semua item di Bagian 1–3 (R1–R3, F1–F6, T1–T4) sudah
+> dikerjakan di kode dan ditandai `[x]`. Dokumen ini dipertahankan sebagai catatan
+> bagaimana tiap item diselesaikan; bagian "Yang tidak boleh dikerjakan tanpa koordinasi"
+> tetap berlaku. Lihat [`../README.md`](../README.md) untuk kondisi terkini.
 
 Semua item di sini sudah diverifikasi terhadap kode yang ada saat dokumen ini ditulis.
 Tidak ada yang berupa dugaan. Kalau Anda mengerjakan satu item, tandai dengan `[x]` dan
@@ -12,7 +17,7 @@ bergantung; tes bergantung pada fitur yang diuji.
 
 ## Bagian 1 — Fitur baru
 
-### R1 — Requirements: model dan repository (Pemula, ~200 baris)
+### [x] R1 — Requirements: model dan repository (Pemula, ~200 baris)
 
 **Latar.** `frontend/src/lib/chainify/vocab.ts:254` mendefinisikan
 `POD_CONTAINERS` yang membuat container `chainify/requirements/` di setiap Pod. Tapi
@@ -52,7 +57,7 @@ test(requirements): kunci round-trip Requirement antar dokumen dan objek
 
 ---
 
-### R2 — Requirements: halaman daftar dan form (Menengah, ~250 baris)
+### [x] R2 — Requirements: halaman daftar dan form (Menengah, ~250 baris)
 
 **Latar.** Kerangka halaman sudah disediakan di
 `frontend/src/app/(app)/requirements/page.tsx`. File itu sengaja dikosongkan dan berisi
@@ -84,7 +89,7 @@ feat(requirements): halaman daftar dan form permintaan
 
 ---
 
-### R3 — Requirements: masukkan ke public index dan navigasi (Menengah, ~80 baris)
+### [x] R3 — Requirements: masukkan ke public index dan navigasi (Menengah, ~80 baris)
 
 **Latar.** Setelah R1 dan R2, requirement tersimpan tapi belum bisa ditemukan pihak
 lain, dan belum bisa dijangkau dari sidebar.
@@ -116,7 +121,7 @@ feat(ui): tambah entri navigasi requirements
 
 ## Bagian 2 — Fix
 
-### F1 — `no_storage` membuang nilai storage aslinya (Pemula, ~40 baris)
+### [x] F1 — `no_storage` membuang nilai storage aslinya (Pemula, ~40 baris)
 
 **Latar.** `frontend/src/lib/chainify/use-owner.ts:62` memeriksa `isStorageUrl(storage)`.
 Kalau gagal, state dibuat `{ status: "no_storage", webId }` — nilai `storage` mentahnya
@@ -146,7 +151,7 @@ fix(pod): tampilkan nilai storage mentah pada status no_storage
 
 ---
 
-### F2 — Halaman Diagnostik Node (Pemula, ~180 baris)
+### [x] F2 — Halaman Diagnostik Node (Pemula, ~180 baris)
 
 **Latar.** Tiga fungsi di `frontend/src/lib/chainify/api.ts` sudah ada, sudah bertipe,
 dan **belum pernah dipanggil dari UI mana pun**: `probePod` (baris 184), `getMeta`
@@ -189,7 +194,7 @@ pada dashboard. Item ini tidak lagi berlaku.
 
 ---
 
-### F4 — `pod/probe.go` tidak melaporkan penyebab gagal probe (Menengah, ~50 baris)
+### [x] F4 — `pod/probe.go` tidak melaporkan penyebab gagal probe (Menengah, ~50 baris)
 
 **Latar.** `backend/internal/pod/probe.go` mengembalikan `Reason: "unreachable"` tanpa
 detail apa pun saat `p.client.Do` gagal. Operator tidak bisa membedakan host mati,
@@ -213,7 +218,7 @@ fix(backend): laporkan penyebab gagal probe Pod, bukan hanya unreachable
 
 ---
 
-### F5 — `usePodList` berkedip loader pada render pertama (Pemula, ~15 baris)
+### [x] F5 — `usePodList` berkedip loader pada render pertama (Pemula, ~15 baris)
 
 **Latar.** `frontend/src/lib/chainify/use-pod-list.ts:52` menghitung
 `loading: settledFor !== runKey`. Saat `load` masih `null` (owner belum siap), nilai ini
@@ -234,7 +239,7 @@ fix(ui): jangan tampilkan loader saat sumber data belum tersedia
 
 ---
 
-### F6 — `extractChildUrls` menerima IRI relatif sembarang (Lanjut, ~60 baris)
+### [x] F6 — `extractChildUrls` menerima IRI relatif sembarang (Lanjut, ~60 baris)
 
 **Latar.** `frontend/src/lib/solid/resources.ts:308` memakai regex yang menangkap
 **semua** token `<...>` relatif di body container, bukan hanya objek `ldp:contains`.
@@ -262,7 +267,7 @@ fix(pod): hanya hitung objek ldp:contains sebagai anggota container
 Bagian ini mengunci perilaku yang sudah ada tanpa mengubahnya. Ideal untuk commit
 pertama karena risikonya nol.
 
-### T1 — Fixture Pod palsu (Pemula, ~120 baris)
+### [x] T1 — Fixture Pod palsu (Pemula, ~120 baris)
 
 Buat `frontend/src/lib/solid/__fixtures__/pod.ts`: `fetch` tiruan yang meniru perilaku
 Community Solid Server.
@@ -282,7 +287,7 @@ Fixtures ini dipakai T2 sampai T4.
 test(pod): tambah fixture fetch yang meniru perilaku CSS
 ```
 
-### T2 — `ensureContainer` idempoten (Pemula, ~60 baris)
+### [x] T2 — `ensureContainer` idempoten (Pemula, ~60 baris)
 
 Tes bahwa `preparePod` bisa dipanggil dua kali tanpa error, dan bahwa `403` diverifikasi
 dengan `GET` sebelum dianggap gagal. `repository.ts` sekarang 611 baris dan **nol tes**.
@@ -291,7 +296,7 @@ dengan `GET` sebelum dianggap gagal. `repository.ts` sekarang 611 baris dan **no
 test(repository): kunci perilaku preparePod yang idempoten
 ```
 
-### T3 — `deliverRfq` mencatat kegagalan (Menengah, ~90 baris)
+### [x] T3 — `deliverRfq` mencatat kegagalan (Menengah, ~90 baris)
 
 Tes tiga jalur: sukses, `401`/`403` tercatat `ok: false` dengan pesan yang benar, dan
 WebID lawan yang tidak menyebut storage.
@@ -300,7 +305,7 @@ WebID lawan yang tidak menyebut storage.
 test(repository): kunci log pengiriman RFQ saat ditolak
 ```
 
-### T4 — `claimInboxEntry` menulis dokumen dulu (Menengah, ~70 baris)
+### [x] T4 — `claimInboxEntry` menulis dokumen dulu (Menengah, ~70 baris)
 
 Tes bahwa dokumen ditulis **sebelum** `preparePod`, dan bahwa kegagalan `preparePod`
 tidak membatalkan klaim yang sudah mendarat.
@@ -322,10 +327,11 @@ setengah, catatan di `/api/meta` menjadi bohong dan itu lebih buruk daripada tid
 
 ### Origin publik untuk login
 
-Login ke provider di luar mesin ini gagal karena provider men-dereference
-`client_id` dari servernya sendiri. `https://localhost:13000/id` menjadi
-`ECONNREFUSED 127.0.0.1:13000` di sisi mereka. Ini butuh tunnel atau domain — keputusan
-infrastruktur, bukan perubahan kode.
+Login ke provider di luar mesin ini gagal bila provider harus men-dereference `client_id`
+dari `localhost`; provider menghubungi `127.0.0.1:13000` di servernya sendiri dan mendapat
+`ECONNREFUSED`. Karena itu deployment live memakai origin publik
+(`https://chainify-production.up.railway.app`) dan registrasi klien dinamis, bukan dokumen
+`client_id` di localhost. Lihat README root bagian *Live deployment*.
 
 ### `repository.ts` secara lebar
 

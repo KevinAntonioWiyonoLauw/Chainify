@@ -2,11 +2,14 @@
 
 Chainify is a federated business trust network for discovering and verifying businesses without moving ownership of their data into a central service. Each participant's Solid Pod is authoritative for its data: Chainify's web app and Go API provide identity resolution, connectivity, and technical checks, but keep no business catalog.
 
+- **Live web app:** <https://chainify-production.up.railway.app>
+- **Live API:** <https://chainify-api-production.up.railway.app>
+
 ## Architecture
 
 ```text
-Browser / Next.js web (https, port 13000)
-  |-- same-origin /api/* and /healthz --> Go API (http, port 13001)
+Browser / Next.js web (https)
+  |-- same-origin /api/* and /healthz --> Go API (http)
   |-- Solid-OIDC and authorized Pod I/O --> Solid Pods (public providers)
 ```
 
@@ -82,15 +85,15 @@ Run `make help` for all commands, including builds, tests, production-style Comp
 | Service | Host | Scheme | Notes |
 | --- | --- | --- | --- |
 | Next.js web | `13000` | https | terminates TLS itself via `--experimental-https` |
-| Go API | `13001` | http | reached by the browser only through Next.js rewrites |
+| Go API | `13001` | http | reached by the browser only through the Next.js `/api/*` proxy |
 
 `WEB_PORT` and `API_PORT` in `.env` drive the host ports. Changing a host port means also changing the matching public URL: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_API_BASE_URL`, and `ALLOWED_ORIGINS`.
 
-Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz` and `/api/*` to the Go API, so the https page never issues a mixed-content request and no CORS preflight is needed.
+Browser API calls are same-origin. The web app serves `/api/*` from `frontend/src/app/api/[...rest]/route.ts`, which proxies to the Go API, and `frontend/next.config.ts` rewrites `/healthz` the same way, so the https page never issues a mixed-content request and no CORS preflight is needed.
 
 ## Environment
 
-`.env.example` documents every setting; `frontend/.env.example` covers the Next.js public values. Compose and the Make targets read the root `.env`. Public Next.js values are embedded in production images during `docker compose build`, not supplied at container startup.
+`.env.example` documents every setting; `frontend/.env.example` covers the Next.js values. Compose and the Make targets read the root `.env`. `NEXT_PUBLIC_*` values are embedded in production images during `docker compose build`, not supplied at container startup.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -103,27 +106,57 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs merged with the participant registry for discovery |
 | `DISCOVERY_MAX_PARTICIPANTS` | `24` | Maximum indexes read per discovery query, up to 256 |
 | `DISCOVERY_RATE_LIMIT_PER_MINUTE` | `30` | Shared request limit for discovery and registration, per client IP |
-| `DISCOVERY_PROXY_SECRET` | *(empty)* | Server-only signing secret, at least 32 bytes, shared by the frontend and API at runtime |
-| `CHAINIFY_TRUST_PROXY_IP` | `false` | Set on the frontend when its ingress overwrites `X-Real-IP` |
+| `DISCOVERY_PROXY_SECRET` | *(empty)* | Optional server-only signing secret (>= 32 bytes), shared by the web app and API at runtime |
+| `CHAINIFY_TRUST_PROXY_IP` | `false` | Set on the web service when its ingress overwrites `X-Real-IP` |
 | `REGISTRY_FILE` | `data/registry.json` | File containing registered public index URLs. Production Compose uses the persistent `registry` volume |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |
 | `MAX_PROFILE_BYTES` | `1048576` | Maximum profile document size |
 | `LOG_LEVEL` | `info` | API log level: `debug`, `info`, or `error` |
-| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:13001` | Rewrite target for same-origin `/api/*` calls |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:13001` | Same-origin proxy/rewrite target for `/api/*` and `/healthz` |
 | `NEXT_PUBLIC_APP_URL` | `https://localhost:13000` | Public web origin |
 
 Set production origins, allowlist entries, and public URLs explicitly; do not use a wildcard CORS origin.
 
-### Per-client rate limits on Railway
+### Per-client rate limits behind a shared proxy
 
-For a frontend reached through [Railway's public HTTP edge](https://docs.railway.com/networking/public-networking/specs-and-limits),
-generate a secret with `openssl rand -hex 32` and set the same `DISCOVERY_PROXY_SECRET`
-on the frontend and API services. Set `CHAINIFY_TRUST_PROXY_IP=true` on the frontend.
-Use the public HTTP edge for frontend traffic and keep any private callers to that
-frontend trusted. Use private networking for the frontend-to-API hop where possible.
-Set the secret as a runtime variable and keep it out of `NEXT_PUBLIC_*` variables.
-The Go API falls back to the socket address when it does not receive a valid signed
-client IP. In that mode clients sharing a proxy also share its quota.
+When the web app is reached through a shared ingress (such as [Railway's public HTTP edge](https://docs.railway.com/networking/public-networking/specs-and-limits)), every browser shares the proxy's socket address, so the API would treat them as one client. To keep per-client quotas:
+
+1. Generate a secret: `openssl rand -hex 32`.
+2. Set the same `DISCOVERY_PROXY_SECRET` on **both** the web and API services.
+3. Set `CHAINIFY_TRUST_PROXY_IP=true` on the **web** service.
+
+The Next.js proxy then signs the real client IP for the rate-limited routes (`/api/discovery/*`, `/api/registry/*`), and the API trusts that signed value. Keep the secret as a runtime variable and never in a `NEXT_PUBLIC_*` name. Without it, the API falls back to the socket address and clients behind the proxy share one quota.
+
+## Live deployment (Railway)
+
+The live stack runs as two Railway services built from this repository, each from its own Dockerfile.
+
+| Service | Dockerfile | Notes |
+| --- | --- | --- |
+| `Chainify` (web) | `frontend/Dockerfile` (`prod` target) | Next.js standalone, non-root, serves `/api/*` by proxying to the API |
+| `Chainify-API` | `backend/Dockerfile` (`prod` target) | Static Go binary in Alpine, non-root |
+
+Set these variables on each service (values shown are the live ones):
+
+**`Chainify` (web)**
+- `NEXT_PUBLIC_APP_URL=https://chainify-production.up.railway.app`
+- `NEXT_PUBLIC_API_BASE_URL=https://chainify-api-production.up.railway.app`
+- `DISCOVERY_PROXY_SECRET=<same secret as the API>` (optional, for per-client rate limits)
+- `CHAINIFY_TRUST_PROXY_IP=true` (optional, with the secret above)
+
+**`Chainify-API`**
+- `ALLOWED_ORIGINS=https://chainify-production.up.railway.app`
+- `REGISTRY_FILE=/var/lib/chainify/registry.json`
+- `RAILWAY_RUN_UID=0` — required: Railway mounts volumes as `root`, and the image runs as a non-root user, so the API cannot create its registry file without this
+- `DISCOVERY_PROXY_SECRET=<same secret as the web>` (optional, with the web settings above)
+
+Operational notes:
+
+- **Persistent volume.** Attach a Railway volume to `Chainify-API` at `/var/lib/chainify`. Without it the registry starts empty on every deploy.
+- **Ports.** Railway injects `PORT`; each Dockerfile already binds the right port (`3000` for web, `8080` for the API via `API_PORT`).
+- **Build context.** Each service builds from its own app directory (`frontend/` or `backend/`); set the Railway service root directory accordingly.
+- **`NEXT_PUBLIC_*` are build-time.** Changing them requires a rebuild, not just a restart.
+- **Volume permissions.** `RAILWAY_RUN_UID=0` runs the API as root for the lifetime of the container. That is the documented Railway workaround for a non-root image with a volume. A stricter non-root setup needs a small entrypoint that `chown`s the mount and then drops privileges.
 
 ## Current limitations
 
@@ -131,10 +164,10 @@ client IP. In that mode clients sharing a proxy also share its quota.
 - Verification is structural. `/api/listing/verify` checks the document's shape and consistency, never real-world truth, and the verdict is capped at `warn` so a "verified" label cannot be produced.
 - Evidence records are claims written by their owner. No signature is checked, no issuer registry exists, and issuers are never contacted.
 - An RFQ is two copies, not one conversation. The thread lives in each party's own Pod; copying it to the counterparty's Pod is manual, and `cfy:delivery` records attempts rather than claiming delivery.
-- Discovery is best-effort. Each participant index is read independently, up to 24 per query at concurrency 4; an unreachable peer is reported, not retried, and results are never cached.
+- Discovery is best-effort. Each participant index is read independently, up to 24 per query at concurrency 4; an unreachable peer is reported, not retried, and results are never cached. Results are paginated in the response but not fetched incrementally across peers.
 - Sharing evidence uses the Pod's own ACL. When the Pod exposes no `.acl` resource, or the account does not control it, the UI reports that access was not granted instead of showing success.
 - Pod connectivity is a point-in-time probe, not an availability history or service-level guarantee.
 
 ## Documentation
 
-The Indonesian product, architecture, data-model, security, and implementation documents are in [`docs/`](docs/README.md). Certificate and port notes live in [`certs/README.md`](certs/README.md).
+The Indonesian product, architecture, data-model, security, and implementation documents are in [`docs/`](docs/README.md). Contribution guides and the backlog live in [`docs/kontribusi/`](docs/kontribusi/README.md). Certificate and port notes live in [`certs/README.md`](certs/README.md).

@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Chainify — web app (Next.js)
 
-## Getting Started
+The Chainify web frontend. It renders the UI, runs Solid-OIDC sign-in in the browser
+(DPoP via `@inrupt/solid-client-authn-browser`), reads and writes the user's Pod directly,
+and proxies `/api/*` and `/healthz` to the Go API so every browser call stays same-origin.
 
-First, run the development server:
+Live: <https://chainify-production.up.railway.app>
+
+## Local development
+
+Run the whole stack from the repository root (the frontend is served over https so
+`crypto.subtle` is available for DPoP):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# from the repo root
+make dev-web     # Next.js on https://localhost:13000 (needs certs/, see ../certs/README.md)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Or run Next.js on its own once the API is up:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+bun install
+bun run dev      # http://localhost:3000 unless you pass the https flags
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Copy `frontend/.env.example` to `frontend/.env.local` first. `NEXT_PUBLIC_API_BASE_URL`
+and `NEXT_PUBLIC_APP_URL` are the two values the browser bundle reads.
 
-## Learn More
+## Scripts
 
-To learn more about Next.js, take a look at the following resources:
+| Command | Purpose |
+| --- | --- |
+| `bun run dev` | Next.js dev server |
+| `bun run build` | Production build (standalone output) |
+| `bun run start` | Serve the production build |
+| `bun run test` | Unit tests (Vitest) |
+| `bun run lint` | ESLint |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Before committing, `bunx tsc --noEmit`, `bunx eslint`, and `bun run test` must pass.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## How requests are wired
 
-## Deploy on Vercel
+- `src/app/api/[...rest]/route.ts` proxies `/api/*` to `NEXT_PUBLIC_API_BASE_URL`, adding
+  signed client-IP headers for the rate-limited routes when `DISCOVERY_PROXY_SECRET` is set.
+- `next.config.ts` rewrites `/healthz` to the API the same way.
+- The browser never calls the API origin directly, so there is no CORS preflight and no
+  mixed-content request.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Deployment
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Built from `frontend/Dockerfile` (`prod` target: Node 22, Next.js standalone, non-root).
+Railway builds this service from the `frontend/` directory. `NEXT_PUBLIC_*` values are
+baked in at build time, so changing them requires a rebuild. See the repository root
+`README.md` → *Live deployment (Railway)* for the exact variables.

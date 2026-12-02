@@ -18,7 +18,7 @@ satu item dari `BACKLOG.md`.
 ## Cara mulai
 
 ```bash
-# 1. Nyalakan seluruh stack (CSS + API + web)
+# 1. Nyalakan API + web lokal (tanpa provider Solid lokal)
 make dev
 
 # 2. Di terminal lain, cek tiga hal ini sebelum commit apa pun
@@ -30,9 +30,9 @@ cd frontend && bun run test
 cd backend && go build ./... && go vet ./... && go test ./...
 ```
 
-Web ada di <https://localhost:13000>, API di <http://localhost:13001>. Login memakai
+Web lokal ada di <https://localhost:13000>, API di <http://localhost:13001>. Login memakai
 provider Solid publik (misalnya `solidcommunity.net`) lewat registrasi klien dinamis;
-tidak ada provider lokal.
+tidak ada provider lokal. Versi live: <https://chainify-production.up.railway.app>.
 
 ## Tingkat kesulitan
 
@@ -52,7 +52,9 @@ Jangan mulai tanpa bertanya dulu:
 2. **Validasi DPoP di sisi server** — `GET /api/meta` secara eksplisit menyatakan
    fase ini belum melakukannya. Kalau dikerjakan setengah, catatan di `/api/meta`
    menjadi bohong.
-3. **Origin publik untuk login** — ini keputusan infrastruktur (tunnel atau domain),
-   bukan perubahan kode.
+3. **Konfigurasi origin publik saat deploy** — memindahkan login ke origin publik
+   menyangkut `ALLOWED_ORIGINS`, `NEXT_PUBLIC_APP_URL`, dan registrasi klien dinamis di
+   provider. Ini keputusan infrastruktur, bukan perubahan kode; lihat README root bagian
+   *Live deployment*.
 
 Penjelasan lengkap ada di akhir `BACKLOG.md`.
