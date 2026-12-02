@@ -338,7 +338,7 @@ export interface PublicIndexEntry {
   /** Absolute URL of the resource that carries the full document. */
   url: string;
   title: string;
-  kind: "profile" | "listing";
+  kind: "profile" | "listing" | "requirement";
   category: string;
   location: string;
   unit?: string;
@@ -403,7 +403,7 @@ export function documentToPublicIndex(raw: string): PublicIndex {
       return {
         url: typeof item["@id"] === "string" ? item["@id"] : "",
         title: readString(item, SCHEMA_TERMS.name),
-        kind: kindRaw === "listing" ? "listing" : "profile",
+        kind: kindRaw === "listing" || kindRaw === "requirement" ? kindRaw : "profile",
         category: readString(item, SCHEMA_TERMS.category),
         location: readString(item, CFY_TERMS.generalLocation),
         quantity: quantity.value || undefined,

@@ -641,9 +641,10 @@ export async function publishIndex(ctx: RepositoryContext): Promise<{
 }> {
   const paths = await preparePod(ctx.storage);
 
-  const [profile, listings] = await Promise.all([
+  const [profile, listings, requirements] = await Promise.all([
     loadProfile(ctx),
     listListings(ctx),
+    listRequirements(ctx),
   ]);
 
   const entries: PublicIndexEntry[] = [];
@@ -670,6 +671,18 @@ export async function publishIndex(ctx: RepositoryContext): Promise<{
       location: listing.location,
       quantity: listing.quantity,
       unit: listing.unit,
+    });
+  }
+  for (const requirement of requirements.requirements) {
+    if (requirement.visibility !== "discoverable") continue;
+    entries.push({
+      url: requirement.sourceUrl,
+      title: requirement.title,
+      kind: "requirement",
+      category: requirement.category,
+      location: requirement.location,
+      quantity: requirement.quantity,
+      unit: requirement.unit,
     });
   }
 

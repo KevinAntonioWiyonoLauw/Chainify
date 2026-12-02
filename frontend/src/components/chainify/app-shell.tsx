@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   BookOpen,
+  ClipboardList,
   Compass,
   Database,
   Inbox,
@@ -44,6 +45,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/profile", label: "Profil usaha", icon: Store },
   { href: "/listings", label: "Listing", icon: Tag },
+  { href: "/requirements", label: "Permintaan", icon: ClipboardList },
   { href: "/discover", label: "Discovery", icon: Compass },
   { href: "/evidence", label: "Bukti", icon: ShieldCheck },
   { href: "/rfq", label: "RFQ", icon: Send },

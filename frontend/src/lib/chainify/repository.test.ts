@@ -3,7 +3,7 @@ import { createPodFixture } from "@/lib/solid/__fixtures__/pod";
 import { makeResourcePublic, openInboxForAppend } from "@/lib/solid/resources";
 import { getSession } from "@/lib/solid/session";
 import { registerParticipant, resolveIdentity } from "./api";
-import { claimInboxEntry, deliverRfq, listRfq, openShop, preparePod, saveRfq } from "./repository";
+import { claimInboxEntry, deleteRequirement, deliverRfq, listRequirements, listRfq, openShop, parsePublicIndex, preparePod, publishIndex, saveRequirement, saveRfq, type RequirementInput } from "./repository";
 import { podPaths } from "./vocab";
 
 vi.mock("@/lib/solid/session", () => ({ getSession: vi.fn() }));
@@ -74,6 +74,30 @@ describe("open shop", () => {
     });
     expect(registerParticipant).not.toHaveBeenCalled();
   });
+});
+
+it("publishes only discoverable demands and omits target price from the public index", async () => {
+  const input: RequirementInput = {
+    title: "Kopi", category: "Bahan baku pangan", description: "Spesifikasi privat",
+    quantity: "8", unit: "kg", targetPrice: "998877", currency: "IDR",
+    location: "Gayo", neededBy: "", visibility: "discoverable",
+  };
+  const publicItem = await saveRequirement(seller, input);
+  const privateItem = await saveRequirement(seller, { ...input, title: "Rahasia", visibility: "private" });
+  expect((await listRequirements(seller)).requirements).toHaveLength(2);
+  vi.mocked(makeResourcePublic).mockResolvedValue("already-present");
+  vi.mocked(registerParticipant).mockResolvedValue({ indexUrl: sellerPaths.publicIndex, registered: true, alreadyPresent: false });
+  await expect(publishIndex(seller)).resolves.toMatchObject({ registered: true, entries: 1 });
+  const raw = pod.documents.get(sellerPaths.publicIndex) ?? "";
+  expect(parsePublicIndex(raw).entries).toEqual([
+    { url: publicItem.sourceUrl, title: input.title, kind: "requirement", category: input.category,
+      location: input.location, quantity: input.quantity, unit: input.unit },
+  ]);
+  expect(raw).not.toContain(input.targetPrice);
+  expect(raw).not.toContain(input.description);
+  expect(raw).not.toContain(privateItem.sourceUrl);
+  await deleteRequirement(seller, publicItem.id);
+  await expect(publishIndex(seller)).resolves.toMatchObject({ entries: 0 });
 });
 
 async function createDraft() {

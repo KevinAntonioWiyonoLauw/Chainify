@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { deleteRequirement, describeSkipped, listRequirements, saveRequirement, type RequirementInput } from "@/lib/chainify/repository";
+import { deleteRequirement, describeSkipped, listRequirements, publishIndex, saveRequirement, type RepositoryContext, type RequirementInput } from "@/lib/chainify/repository";
 import { useOwner } from "@/lib/chainify/use-owner";
 import { usePodList } from "@/lib/chainify/use-pod-list";
 import { LISTING_CATEGORIES, LISTING_UNITS, type Requirement } from "@/lib/chainify/vocab";
@@ -27,6 +27,19 @@ const INPUTS = [
   ["neededBy", "Dibutuhkan pada", "date"], ["targetPrice", "Target harga", "text"], ["currency", "Mata uang", "text"],
 ] as const;
 const SELECT = "h-control-md rounded-control border border-input bg-(--control) px-2.5 text-body";
+
+async function refreshPublicIndex(ctx: RepositoryContext) {
+  try {
+    const result = await publishIndex(ctx);
+    if (!result.registered) {
+      toast.warning("Indeks ditulis, tapi belum bisa ditemukan lewat direktori node.");
+    }
+  } catch (cause) {
+    toast.warning("Indeks publik gagal diperbarui. Coba perbarui dari halaman Profil usaha.", {
+      description: cause instanceof Error ? cause.message : undefined,
+    });
+  }
+}
 
 export default function RequirementsPage() {
   const owner = useOwner(useSolidSession());
@@ -56,6 +69,10 @@ export default function RequirementsPage() {
       setDraft(null);
       reload();
       toast.success(draft.id ? "Permintaan diperbarui." : "Permintaan tersimpan di Pod.");
+      if (draft.visibility === "discoverable" ||
+          value?.requirements.some((item) => item.id === draft.id && item.visibility === "discoverable")) {
+        await refreshPublicIndex(ctx);
+      }
     } catch (cause) {
       toast.error("Permintaan gagal disimpan.", {
         description: cause instanceof Error ? cause.message : undefined,
@@ -74,6 +91,7 @@ export default function RequirementsPage() {
       if (draft?.id === item.id) setDraft(null);
       reload();
       toast.success("Permintaan dihapus.");
+      if (item.visibility === "discoverable") await refreshPublicIndex(ctx);
     } catch (cause) {
       toast.error("Permintaan gagal dihapus.", {
         description: cause instanceof Error ? cause.message : undefined,

@@ -534,7 +534,7 @@ export default function DiscoverPage() {
                           <Badge variant="outline" className="font-normal">
                             {entry.kind === "offer"
                               ? "Penawaran"
-                              : entry.kind === "demand"
+                              : entry.kind === "demand" || entry.kind === "requirement"
                                 ? "Permintaan"
                                 : entry.kind === "listing"
                                   ? "Listing"
@@ -558,14 +558,14 @@ export default function DiscoverPage() {
                       </p>
 
                       <div className="action-rail">
-                        <Link
+                        {entry.kind !== "requirement" && entry.kind !== "demand" && <Link
                           href="/rfq"
                           onClick={() => onAskSeller(entry)}
                           className={buttonVariants({ size: "sm" })}
                         >
                           <MessageSquare aria-hidden />
                           Tanya penjual
-                        </Link>
+                        </Link>}
                         <Button
                           size="sm"
                           variant="outline"
