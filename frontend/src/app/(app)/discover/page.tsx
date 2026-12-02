@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Compass,
@@ -36,7 +37,9 @@ import {
   queryDiscovery,
   verifyDocument,
 } from "@/lib/chainify/api";
-import { setRfqPrefill } from "@/lib/chainify/handoff";
+import { setRfqPrefill, type RfqPrefill } from "@/lib/chainify/handoff";
+import { saveRfqDrafts } from "@/lib/chainify/repository";
+import { useOwner } from "@/lib/chainify/use-owner";
 import type {
   DiscoveryEntry,
   DiscoveryOptions,
@@ -44,6 +47,7 @@ import type {
   VerificationResponse,
 } from "@/lib/chainify/types";
 import { LISTING_CATEGORIES } from "@/lib/chainify/vocab";
+import { useSolidSession } from "@/lib/solid/use-solid-session";
 
 const PARTICIPANTS_KEY = "chainify.discovery.participants";
 const PAGE_SIZE = 24;
@@ -86,6 +90,8 @@ function initialManual(): string {
 }
 
 export default function DiscoverPage() {
+  const owner = useOwner(useSolidSession());
+  const router = useRouter();
   // null = the node's directory has not loaded yet; [] = loaded, but empty.
   const [directory, setDirectory] = useState<string[] | null>(null);
   const [manualText, setManualText] = useState(initialManual);
@@ -97,6 +103,8 @@ export default function DiscoverPage() {
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [reading, setReading] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Map<string, RfqPrefill>>(() => new Map());
+  const [creating, setCreating] = useState(false);
   const [verification, setVerification] = useState<VerificationResponse | null>(
     null,
   );
@@ -212,17 +220,45 @@ export default function DiscoverPage() {
 
   // Carry the chosen listing into the RFQ form. No Pod write here: it just prefills
   // /rfq so the buyer starts from the item they clicked.
-  const onAskSeller = (entry: DiscoveryEntry) => {
-    setRfqPrefill({
+  const rfqPrefill = (entry: DiscoveryEntry): RfqPrefill => ({
       listingTitle: entry.title,
       listingRef: entry.url,
       counterpartyWebId: sellerWebIdFor(entry),
       sellerName: entry.peer || (entry.participant ? peerName(entry.participant) : undefined),
       subject: `Permintaan: ${entry.title}`,
+      quantityNote: [entry.quantity, entry.unit].filter(Boolean).join(" "),
       body: entry.quantity
         ? `Tertarik ${entry.quantity}${entry.unit ? " " + entry.unit : ""}. Mohon info harga dan ketersediaan.`
         : "Mohon info harga dan ketersediaan.",
+  });
+
+  const toggleSelection = (entry: DiscoveryEntry) => {
+    const key = entryKey(entry);
+    setSelected((previous) => {
+      const next = new Map(previous);
+      if (next.has(key)) next.delete(key);
+      else next.set(key, rfqPrefill(entry));
+      return next;
     });
+  };
+
+  const createDrafts = async () => {
+    if (owner.status !== "ready" || creating || !selected.size) return;
+    setCreating(true);
+    try {
+      const results = await saveRfqDrafts(owner, [...selected.values()]);
+      const failed = new Set(results.filter((result) => !result.saved).map((result) => result.item));
+      const saved = results.length - failed.size;
+      setSelected(new Map([...selected].filter(([, item]) => failed.has(item))));
+      if (failed.size > 0) {
+        toast.warning(`${saved} draf tersimpan, ${failed.size} gagal. Coba ulang pilihan yang tersisa.`);
+      } else {
+        toast.success(`${saved} draf RFQ tersimpan.`);
+        router.push("/rfq");
+      }
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -509,7 +545,14 @@ export default function DiscoverPage() {
           </section>
 
           <section className="flex flex-col gap-3">
-            <h2>Hasil gabungan</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2>Hasil gabungan</h2>
+              {selected.size > 0 && (
+                <Button onClick={() => void createDrafts()} disabled={creating || owner.status !== "ready"}>
+                  {creating ? "Membuat draf…" : `Buat RFQ untuk yang dipilih (${selected.size})`}
+                </Button>
+              )}
+            </div>
             {result.entries.length === 0 ? (
               <EmptyState
                 icon={Compass}
@@ -561,9 +604,9 @@ export default function DiscoverPage() {
                       </p>
 
                       <div className="action-rail">
-                        {entry.kind !== "requirement" && entry.kind !== "demand" && <Link
+                        {entry.url && sellerWebIdFor(entry) && ["listing", "offer"].includes(entry.kind) && <Link
                           href="/rfq"
-                          onClick={() => onAskSeller(entry)}
+                          onClick={() => setRfqPrefill(rfqPrefill(entry))}
                           className={buttonVariants({ size: "sm" })}
                         >
                           <MessageSquare aria-hidden />
@@ -579,6 +622,14 @@ export default function DiscoverPage() {
                           {reading === entry.url ? "Memeriksa…" : "Periksa"}
                         </Button>
                       </div>
+                      {owner.status === "ready" && entry.url && sellerWebIdFor(entry) &&
+                        ["listing", "offer"].includes(entry.kind) && (
+                          <label className="flex items-center gap-2 text-caption">
+                            <input type="checkbox" checked={selected.has(entryKey(entry))}
+                              disabled={creating} onChange={() => toggleSelection(entry)} />
+                            Pilih untuk draf RFQ
+                          </label>
+                        )}
                     </CardContent>
                   </Card>
                 ))}

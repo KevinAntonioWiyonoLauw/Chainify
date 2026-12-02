@@ -46,6 +46,7 @@ export const CFY_TERMS = {
   item: "cfy:item",
   counterOffer: "cfy:counterOffer",
   agreedTerms: "cfy:agreedTerms",
+  agreedTotal: "cfy:agreedTotal",
   listingRef: "cfy:listingRef",
   listingTitle: "cfy:listingTitle",
   quantityNote: "cfy:quantityNote",
@@ -230,6 +231,8 @@ export interface RfqThread {
   listingRef: string;
   listingTitle: string;
   agreedTerms: string;
+  agreedTotal?: string;
+  agreedCurrency?: string;
   deliveries: RfqDelivery[];
   /** Which Pod holds this copy: the buyer's or the seller's. */
   role: "buyer" | "seller";

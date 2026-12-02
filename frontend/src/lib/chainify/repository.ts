@@ -22,6 +22,7 @@ import {
   type PublicIndexEntry,
 } from "./models";
 import { registerParticipant, resolveIdentity } from "./api";
+import type { RfqPrefill } from "./handoff";
 import { MalformedDocumentError } from "./rdf";
 import {
   POD_CONTAINERS,
@@ -340,6 +341,8 @@ export interface RfqInput {
   listingRef: string;
   listingTitle: string;
   agreedTerms: string;
+  agreedTotal?: string;
+  agreedCurrency?: string;
   deliveries: RfqThread["deliveries"];
   role: RfqThread["role"];
   createdAt?: string;
@@ -379,12 +382,39 @@ export async function saveRfq(
     listingRef: input.listingRef,
     listingTitle: input.listingTitle,
     agreedTerms: input.agreedTerms,
+    agreedTotal: input.agreedTotal,
+    agreedCurrency: input.agreedCurrency,
     deliveries: input.deliveries,
     role: input.role,
     sourceUrl,
   };
   await writeDocument(sourceUrl, rfqToDocument(thread));
   return thread;
+}
+
+export async function saveRfqDrafts(ctx: RepositoryContext, items: readonly RfqPrefill[]) {
+  const outcomes: { item: RfqPrefill; saved: boolean }[] = [];
+  for (const item of items) {
+    try {
+      await saveRfq(ctx, {
+        subject: item.subject || `Permintaan: ${item.listingTitle}`,
+        body: item.body ?? "",
+        quantityNote: item.quantityNote ?? "",
+        counterOffer: "",
+        status: "draft",
+        counterpartyWebId: item.counterpartyWebId,
+        listingRef: item.listingRef,
+        listingTitle: item.listingTitle,
+        agreedTerms: "",
+        deliveries: [],
+        role: "buyer",
+      });
+      outcomes.push({ item, saved: true });
+    } catch {
+      outcomes.push({ item, saved: false });
+    }
+  }
+  return outcomes;
 }
 
 export async function deleteRfq(ctx: RepositoryContext, id: string): Promise<void> {
@@ -507,6 +537,8 @@ export async function deliverRfq(
     listingRef: thread.listingRef,
     listingTitle: thread.listingTitle,
     agreedTerms: thread.agreedTerms,
+    agreedTotal: thread.agreedTotal,
+    agreedCurrency: thread.agreedCurrency,
     deliveries: [...thread.deliveries, delivery],
     role: thread.role,
     createdAt: thread.createdAt,

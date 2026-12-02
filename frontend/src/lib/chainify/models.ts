@@ -295,6 +295,10 @@ export function rfqToDocument(thread: RfqThread): string {
       (delivery) => deliveryToNode(delivery) as unknown as JsonLdValue,
     );
   }
+  if (thread.agreedTotal) {
+    node[CFY_TERMS.agreedTotal] = thread.agreedTotal;
+    node[SCHEMA_TERMS.priceCurrency] = thread.agreedCurrency || "IDR";
+  }
   return serializeDocument(node);
 }
 
@@ -311,6 +315,7 @@ export function documentToRfq(
         .filter((item): item is JsonLdNode => item !== null)
         .map(nodeToDelivery)
     : [];
+  const agreedTotal = readString(node, CFY_TERMS.agreedTotal);
   return {
     id: sourceUrl.split("/").pop()?.replace(/\.jsonld$/, "") ?? "",
     subject: readString(node, SCHEMA_TERMS.name),
@@ -324,6 +329,7 @@ export function documentToRfq(
     listingRef: readString(node, CFY_TERMS.listingRef),
     listingTitle: readString(node, CFY_TERMS.listingTitle),
     agreedTerms: readString(node, CFY_TERMS.agreedTerms),
+    ...(agreedTotal ? { agreedTotal, agreedCurrency: readString(node, SCHEMA_TERMS.priceCurrency) || "IDR" } : {}),
     deliveries,
     role,
     sourceUrl,

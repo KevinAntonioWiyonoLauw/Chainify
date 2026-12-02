@@ -3,7 +3,8 @@ import { createPodFixture } from "@/lib/solid/__fixtures__/pod";
 import { makeResourcePublic, openInboxForAppend } from "@/lib/solid/resources";
 import { getSession } from "@/lib/solid/session";
 import { registerParticipant, resolveIdentity } from "./api";
-import { claimInboxEntry, deleteRequirement, deliverRfq, listRequirements, listRfq, openShop, parsePublicIndex, preparePod, publishIndex, saveRequirement, saveRfq, type RequirementInput } from "./repository";
+import { claimInboxEntry, deleteRequirement, deliverRfq, listRequirements, listRfq, openShop, parsePublicIndex, preparePod, publishIndex, saveRequirement, saveRfq, saveRfqDrafts, type RequirementInput } from "./repository";
+import { negotiationTotals } from "./negotiation";
 import { podPaths } from "./vocab";
 
 vi.mock("@/lib/solid/session", () => ({ getSession: vi.fn() }));
@@ -116,6 +117,22 @@ async function createDraft() {
     role: "buyer",
   });
 }
+
+it("creates one Pod draft per selected listing and totals only agreed values by currency", async () => {
+  const prefills = ["Kopi", "Beras", "Gula"].map((listingTitle) => ({
+    listingTitle, listingRef: `https://seller.example/${listingTitle}.jsonld`, counterpartyWebId: seller.webId,
+  }));
+  expect((await saveRfqDrafts(buyer, prefills)).every((outcome) => outcome.saved)).toBe(true);
+  const { threads } = await listRfq(buyer, "buyer");
+  expect(threads.map((thread) => thread.listingRef).sort()).toEqual(prefills.map((item) => item.listingRef).sort());
+  expect(threads.every((thread) => thread.status === "draft")).toBe(true);
+  await saveRfq(buyer, { ...threads[0], status: "agreed", agreedTotal: "42500.20", agreedCurrency: "IDR" });
+  await saveRfq(buyer, { ...threads[1], status: "agreed", agreedTotal: "12.34", agreedCurrency: "USD" });
+  const report = negotiationTotals((await listRfq(buyer, "buyer")).threads);
+  expect(report.agreed).toBe(2);
+  expect(report.totals.get("IDR")).toBe(4250020);
+  expect(report.totals.get("USD")).toBe(1234);
+});
 
 describe("Pod repository", () => {
   it("prepares the same Pod twice and confirms an existing public container with GET", async () => {

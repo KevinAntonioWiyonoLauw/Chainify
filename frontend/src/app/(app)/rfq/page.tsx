@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { takeRfqPrefill, type RfqPrefill } from "@/lib/chainify/handoff";
+import { agreedMinorUnits, negotiationTotals } from "@/lib/chainify/negotiation";
 import {
   deleteRfq,
   deliverRfq,
@@ -56,6 +57,8 @@ interface Draft {
   listingRef: string;
   listingTitle: string;
   agreedTerms: string;
+  agreedTotal?: string;
+  agreedCurrency?: string;
   role: RfqThread["role"];
   createdAt?: string;
   deliveries: RfqThread["deliveries"];
@@ -90,6 +93,8 @@ function draftFrom(thread: RfqThread): Draft {
     listingRef: thread.listingRef,
     listingTitle: thread.listingTitle,
     agreedTerms: thread.agreedTerms,
+    agreedTotal: thread.agreedTotal,
+    agreedCurrency: thread.agreedCurrency,
     role: thread.role,
     createdAt: thread.createdAt,
     deliveries: thread.deliveries,
@@ -153,6 +158,7 @@ export default function RfqPage() {
   );
 
   const threads = value?.threads ?? [];
+  const negotiations = negotiationTotals(threads);
   const skipped = describeSkipped(value?.skipped ?? []);
   const missingContainer = error instanceof PodError && error.kind === "not_found";
 
@@ -192,6 +198,12 @@ export default function RfqPage() {
       toast.error("WebID penjual belum tersedia di indeks publik.");
       return;
     }
+    const agreedTotal = draft.agreedTotal?.trim();
+    const agreedCurrency = draft.agreedCurrency?.trim().toUpperCase() || "IDR";
+    if (agreedTotal && (agreedMinorUnits(agreedTotal) === null || !/^[A-Z]{3}$/.test(agreedCurrency))) {
+      toast.error("Isi nilai total dengan angka dan mata uang dengan kode tiga huruf.");
+      return;
+    }
     setBusy(true);
     let saved = false;
     try {
@@ -206,6 +218,8 @@ export default function RfqPage() {
         listingRef: draft.listingRef.trim(),
         listingTitle: draft.listingTitle,
         agreedTerms: draft.agreedTerms,
+        agreedTotal,
+        agreedCurrency,
         deliveries: draft.deliveries,
         role: draft.role,
         createdAt: draft.createdAt,
@@ -372,6 +386,27 @@ export default function RfqPage() {
                 </div>
               )}
 
+              {role === "buyer" && !error && (
+                <Card size="sm">
+                  <CardHeader>
+                    <CardTitle>Negosiasi</CardTitle>
+                    <CardDescription>
+                      {threads.length} thread · {negotiations.agreed} sepakat
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {[...negotiations.totals].map(([currency, units]) => (
+                      <p key={currency} className="tabular-nums">
+                        Total {new Intl.NumberFormat("id-ID", { style: "currency", currency }).format(units / 100)}
+                      </p>
+                    ))}
+                    {negotiations.missing > 0 && <p className="text-caption text-muted-foreground">
+                      {negotiations.missing} kesepakatan belum memiliki nilai total yang bisa dihitung.
+                    </p>}
+                  </CardContent>
+                </Card>
+              )}
+
               {draft && (
                 <Card>
                   <CardHeader>
@@ -522,6 +557,20 @@ export default function RfqPage() {
                         placeholder="Harga, jumlah, jadwal, dan siapa menanggung ongkos."
                       />
                     </div>
+                    {draft.status === "agreed" && (
+                      <div className="grid gap-5 sm:grid-cols-2">
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor="rfq-agreed-total">Nilai total kesepakatan</Label>
+                          <Input id="rfq-agreed-total" inputMode="decimal" placeholder="250000"
+                            value={draft.agreedTotal ?? ""} onChange={(event) => update("agreedTotal", event.target.value)} />
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor="rfq-agreed-currency">Kode mata uang</Label>
+                          <Input id="rfq-agreed-currency" maxLength={3} value={draft.agreedCurrency ?? "IDR"}
+                            onChange={(event) => update("agreedCurrency", event.target.value)} />
+                        </div>
+                      </div>
+                    )}
 
                     <div className="action-rail">
                       <Button onClick={() => void onSave()} disabled={busy}>
