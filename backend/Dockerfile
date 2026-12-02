@@ -18,7 +18,9 @@ RUN go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 FROM alpine:3.21 AS prod
 RUN apk add --no-cache ca-certificates \
     && addgroup -S -g 10001 app \
-    && adduser -S -D -H -u 10001 -G app app
+    && adduser -S -D -H -u 10001 -G app app \
+    && mkdir -p /var/lib/chainify \
+    && chown app:app /var/lib/chainify
 WORKDIR /app
 COPY --from=builder /out/server /usr/local/bin/chainify-api
 USER app

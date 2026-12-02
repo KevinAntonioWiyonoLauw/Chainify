@@ -29,7 +29,7 @@ func newTestServer(t *testing.T) *Server {
 	}
 	guard := identity.NewGuard(cfg.FetchAllowlist)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(cfg, logger, identity.NewResolver(guard, cfg.MaxProfileBytes, cfg.FetchTimeout), pod.NewProber(guard, cfg.FetchTimeout))
+	return New(cfg, logger, identity.NewResolver(guard, cfg.MaxProfileBytes, cfg.FetchTimeout), pod.NewProber(guard, cfg.FetchTimeout), nil)
 }
 
 func doRequest(t *testing.T, s *Server, method, target string, headers map[string]string) *httptest.ResponseRecorder {

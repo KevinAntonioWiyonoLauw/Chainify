@@ -100,7 +100,8 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `ALLOWED_ORIGINS` | `https://localhost:13000` | Comma-separated browser origins allowed by API CORS |
 | `WEBID_ALLOW_ANY_PUBLIC_HOST` | `true` | Allow unlisted hosts when all resolved addresses are public. Set to `false` to require an allowlist match |
 | `WEBID_FETCH_ALLOWLIST` | Public provider suffixes | Exact hosts/host:ports or dot-prefixed domain suffixes for outbound WebID and Pod requests |
-| `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs the node reads for discovery when a query names none; addresses only, never listings |
+| `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs merged with the participant registry for discovery |
+| `REGISTRY_FILE` | `data/registry.json` | File containing registered public index URLs. Production Compose uses the persistent `registry` volume |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |
 | `MAX_PROFILE_BYTES` | `1048576` | Maximum profile document size |
 | `LOG_LEVEL` | `info` | API log level: `debug`, `info`, or `error` |

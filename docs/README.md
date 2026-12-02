@@ -305,6 +305,8 @@ Dokumen memakai dua kosakata:
 | GET/POST | `/api/identity/resolve` | WebID → lokasi storage dan issuer |
 | GET | `/api/pod/probe` | Apakah satu Pod menjawab |
 | POST | `/api/discovery/query` | Baca dan gabungkan index peserta |
+| POST | `/api/registry/register` | Verifikasi indeks publik lalu simpan alamatnya |
+| GET | `/api/registry` | Daftar alamat indeks yang terdaftar |
 | GET/POST | `/api/listing/verify` | Pemeriksaan struktural satu dokumen |
 | GET | `/api/listing/document` | Ringkasan satu dokumen |
 

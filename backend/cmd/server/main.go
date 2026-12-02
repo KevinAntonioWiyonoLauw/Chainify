@@ -20,6 +20,7 @@ import (
 	"github.com/chainify/backend/internal/identity"
 	"github.com/chainify/backend/internal/logging"
 	"github.com/chainify/backend/internal/pod"
+	"github.com/chainify/backend/internal/registry"
 )
 
 func main() {
@@ -47,7 +48,11 @@ func run() error {
 	resolver := identity.NewResolver(guard, cfg.MaxProfileBytes, cfg.FetchTimeout)
 	prober := pod.NewProber(guard, cfg.FetchTimeout)
 
-	server := httpapi.New(cfg, logger, resolver, prober)
+	participants, err := registry.Load(cfg.RegistryFile)
+	if err != nil {
+		return fmt.Errorf("load participant registry: %w", err)
+	}
+	server := httpapi.New(cfg, logger, resolver, prober, participants)
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

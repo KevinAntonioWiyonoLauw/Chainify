@@ -39,6 +39,9 @@ type Config struct {
 	// only addresses, never listings, so the node still keeps no business catalog.
 	DiscoveryParticipants []string
 
+	// RegistryFile stores only public index addresses.
+	RegistryFile string
+
 	// LogLevel is "debug", "info", or "error".
 	LogLevel string
 }
@@ -59,6 +62,7 @@ func Load() (Config, error) {
 		MaxProfileBytes:    int64(envInt("MAX_PROFILE_BYTES", 1<<20)),
 
 		DiscoveryParticipants: splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
+		RegistryFile:          envOr("REGISTRY_FILE", "data/registry.json"),
 
 		LogLevel: strings.ToLower(envOr("LOG_LEVEL", "info")),
 	}
@@ -73,6 +77,9 @@ func Load() (Config, error) {
 	}
 	if len(cfg.FetchAllowlist) == 0 {
 		return Config{}, fmt.Errorf("WEBID_FETCH_ALLOWLIST must list at least one host pattern")
+	}
+	if raw, set := os.LookupEnv("REGISTRY_FILE"); set && strings.TrimSpace(raw) == "" {
+		return Config{}, fmt.Errorf("REGISTRY_FILE must not be empty")
 	}
 	if cfg.FetchTimeout <= 0 {
 		return Config{}, fmt.Errorf("FETCH_TIMEOUT_MS must be positive")

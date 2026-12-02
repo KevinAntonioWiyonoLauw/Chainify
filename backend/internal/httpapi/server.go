@@ -13,6 +13,7 @@ import (
 	"github.com/chainify/backend/internal/identity"
 	"github.com/chainify/backend/internal/listing"
 	"github.com/chainify/backend/internal/pod"
+	"github.com/chainify/backend/internal/registry"
 )
 
 // Server wires dependencies into an http.Handler.
@@ -22,16 +23,18 @@ type Server struct {
 	resolver *identity.Resolver
 	prober   *pod.Prober
 	listings *listing.Reader
+	registry *registry.Store
 	started  time.Time
 }
 
 // New builds a Server from its dependencies.
-func New(cfg config.Config, logger *slog.Logger, resolver *identity.Resolver, prober *pod.Prober) *Server {
+func New(cfg config.Config, logger *slog.Logger, resolver *identity.Resolver, prober *pod.Prober, participants *registry.Store) *Server {
 	server := &Server{
 		cfg:      cfg,
 		logger:   logger,
 		resolver: resolver,
 		prober:   prober,
+		registry: participants,
 		started:  time.Now().UTC(),
 	}
 	// Discovery reuses the guard and transport already built for identity resolution so a
@@ -62,6 +65,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/identity/resolve", s.handleResolve)
 	mux.HandleFunc("GET /api/pod/probe", s.handleProbe)
 	mux.HandleFunc("POST /api/discovery/query", s.handleDiscovery)
+	mux.HandleFunc("POST /api/registry/register", s.handleRegisterParticipant)
+	mux.HandleFunc("GET /api/registry", s.handleRegistry)
 	mux.HandleFunc("GET /api/listing/verify", s.handleVerify)
 	mux.HandleFunc("POST /api/listing/verify", s.handleVerify)
 	mux.HandleFunc("GET /api/listing/document", s.handleDocument)
@@ -99,10 +104,10 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"fetchTimeoutMs":     s.cfg.FetchTimeout.Milliseconds(),
 		"maxProfileBytes":    s.cfg.MaxProfileBytes,
 		"maxParticipants":    listing.MaxParticipants,
-		"discoveryDirectory": s.cfg.DiscoveryParticipants,
+		"discoveryDirectory": s.discoveryDirectory(),
 		"authoritativeStore": "solid-pod",
 		"notes": []string{
-			"This service stores no Pod data and no business catalog.",
+			"This service stores public index addresses, no Pod data or business catalog.",
 			"Pod read/write happens in the browser using the user's Solid-OIDC session.",
 			"Discovery reads peers' public indexes live and caches nothing.",
 			"Verification is structural; it does not prove any business claim is true.",

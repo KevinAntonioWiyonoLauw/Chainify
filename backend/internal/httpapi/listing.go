@@ -22,7 +22,7 @@ type discoveryRequestBody struct {
 // read, so a caller can tell a stale answer from a wrong one.
 //
 // When the caller names no participants, the node falls back to its configured directory
-// (DISCOVERY_PARTICIPANTS). That directory holds addresses only, never listings, so this
+// (operator configuration and registry). It holds only addresses, so this
 // keeps the "no central catalog" rule: each index is still read live from its Pod.
 func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	if s.listings == nil {
@@ -39,11 +39,11 @@ func (s *Server) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 	}
 	participants := payload.Participants
 	if len(participants) == 0 {
-		participants = s.cfg.DiscoveryParticipants
+		participants = s.discoveryDirectory()
 	}
 	if len(participants) == 0 {
 		writeError(w, r, s.logger, http.StatusBadRequest, "missing_participants",
-			"Provide at least one participant index URL, or configure DISCOVERY_PARTICIPANTS on the node.", "")
+			"Provide at least one participant index URL or register a public index.", "")
 		return
 	}
 

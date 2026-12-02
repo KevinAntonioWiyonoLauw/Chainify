@@ -11,6 +11,7 @@ services:
       WEBID_ALLOW_ANY_PUBLIC_HOST: "${WEBID_ALLOW_ANY_PUBLIC_HOST:-true}"
       WEBID_FETCH_ALLOWLIST: "${WEBID_FETCH_ALLOWLIST:-.solidcommunity.net,.solidweb.org,.solidweb.me,.inrupt.com}"
       DISCOVERY_PARTICIPANTS: "${DISCOVERY_PARTICIPANTS:-}"
+      REGISTRY_FILE: "${REGISTRY_FILE:-data/registry.json}"
       FETCH_TIMEOUT_MS: "${FETCH_TIMEOUT_MS:-8000}"
       MAX_PROFILE_BYTES: "${MAX_PROFILE_BYTES:-1048576}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
