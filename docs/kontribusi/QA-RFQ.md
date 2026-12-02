@@ -24,7 +24,9 @@ sebagai batas kompatibilitas. Gunakan hanya data dan Pod uji.
 
 Tes otomatis dua Pod tiruan mencakup kegagalan delivery, impor balasan, dan riwayat
 lokal. Smoke test Playwright memeriksa diagnostik dengan API lokal serta jalur
-Discovery → detail → RFQ dan pengiriman dengan sesi dan Pod tiruan. Untuk menjalankannya
+Discovery → detail → RFQ → berbagi bukti dengan sesi dan Pod tiruan. Tes berbagi
+mencakup izin yang berhasil ditulis, WAC yang tidak tersedia, dan ACL tanpa hak control.
+Untuk menjalankannya
 di frontend dev yang sudah aktif, pasang browser dengan
 `bunx playwright install --only-shell chromium` lalu jalankan
 `CHAINIFY_TEST_URL=http://127.0.0.1:13200 bun scripts/smoke-rfq.ts`

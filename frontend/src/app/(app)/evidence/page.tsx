@@ -106,7 +106,7 @@ const SHARE_RESULT_TEXT: Record<AclShareResult, string> = {
   created:
     "Dokumen ditandai untuk WebID itu dan aturan baca ditambahkan ke .acl resource.",
   "already-present":
-    "Dokumen ditandai untuk WebID itu. .acl resource sudah ada; periksa di Pod bahwa aturannya memang memuat agen ini.",
+    "Aturan baca untuk WebID itu disimpan di .acl resource.",
   unsupported:
     "Nama tercatat di dokumen, tetapi Pod ini tidak menyediakan .acl resource. Tanpa itu akses baca belum diberikan: atur manual di Pod.",
   "no-control":

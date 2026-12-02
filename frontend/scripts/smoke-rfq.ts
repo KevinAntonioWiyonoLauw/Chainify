@@ -31,6 +31,8 @@ try {
 
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const fixture = createPodFixture();
+  const aclWrites: { url: string; body: string }[] = [];
+  let evidenceAcl: "writable" | "unavailable" | "no-control" = "writable";
   await context.addInitScript((webId) => {
     let current: Window["__chainifySession"];
     Object.defineProperty(window, "__chainifySession", {
@@ -65,11 +67,44 @@ try {
   });
   await context.route(/https:\/\/(buyer|seller)\.example\//, async (route) => {
     const request = route.request();
-    const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Location" };
+    const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "Location, Link" };
     if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: {
-        ...headers, "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+        ...headers, "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, OPTIONS",
       } });
+      return;
+    }
+    if (request.method() === "HEAD" && fixture.documents.has(request.url())) {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          ...headers,
+          ...(evidenceAcl === "unavailable" ? {} : { Link: `<${request.url()}.acl>; rel="acl"` }),
+        },
+      });
+      return;
+    }
+    if (request.method() === "HEAD" && fixture.containers.has(request.url())) {
+      await route.fulfill({ status: 200, headers });
+      return;
+    }
+    if (request.url().endsWith(".jsonld.acl")) {
+      if (request.method() === "GET" && evidenceAcl === "writable") {
+        const target = request.url().slice(0, -4);
+        await route.fulfill({
+          headers: { ...headers, "Content-Type": "text/turtle" },
+          body: `@prefix acl: <http://www.w3.org/ns/auth/acl#>.
+<#owner> a acl:Authorization;
+  acl:agent <${buyer}>;
+  acl:accessTo <${target}>;
+  acl:mode acl:Read, acl:Write, acl:Control.`,
+        });
+      } else if (request.method() === "PATCH" || request.method() === "PUT") {
+        aclWrites.push({ url: request.url(), body: request.postData() ?? "" });
+        await route.fulfill({ status: 204, headers });
+      } else {
+        await route.fulfill({ status: 403, headers });
+      }
       return;
     }
     const response = await fixture.fetch(request.url(), {
@@ -92,8 +127,40 @@ try {
   await send.click();
   await page.getByText("RFQ diterima di inbox penjual.").waitFor();
   assert(fixture.requests.some((request) => request.method === "POST" && request.url === "https://seller.example/chainify/inbox/"));
-  assert.deepEqual(exceptions, []);
   console.log("Discovery, detail, read-only prefill, and RFQ delivery passed in Chromium.");
+
+  await page.getByRole("link", { name: "Detail", exact: true }).click();
+  await page.waitForURL("**/rfq/*");
+  const threadUrl = page.url();
+  const sharedPath = "https://buyer.example/chainify/evidence/";
+  for (const [policy, expected] of [
+    ["writable", "Akses dibagikan."],
+    ["unavailable", "Pod ini tidak menyediakan .acl resource."],
+    ["no-control", "akun Anda tidak memegang kendali ACL"],
+  ] as const) {
+    evidenceAcl = policy;
+    await page.goto(threadUrl);
+    await page.getByRole("link", { name: "Buat bukti transaksi" }).click();
+    await page.getByText(`Lawan transaksi: ${seller}`).waitFor();
+    const previouslySaved = new Set(fixture.documents.keys());
+    const writesBefore = aclWrites.length;
+    await page.getByRole("button", { name: "Bagikan ke lawan transaksi" }).click();
+    await page.getByText(expected).waitFor();
+    const evidence = [...fixture.documents].find(([key]) => key.startsWith(sharedPath) && !previouslySaved.has(key));
+    assert(evidence, `expected evidence to be saved for ${policy}`);
+    assert.deepEqual(JSON.parse(evidence[1])["cfy:references"], [seller]);
+    if (policy === "writable") {
+      assert.equal(aclWrites.length, writesBefore + 1);
+      const write = aclWrites.at(-1);
+      assert(write);
+      assert.equal(write.url, `${evidence[0]}.acl`);
+      assert(write.body.includes(`<${seller}>`), "the grant must use the full seller WebID");
+    } else {
+      assert.equal(aclWrites.length, writesBefore);
+    }
+  }
+  assert.deepEqual(exceptions, []);
+  console.log("RFQ evidence sharing passed with writable, unavailable, and denied ACLs.");
 } finally {
   await browser.close();
 }

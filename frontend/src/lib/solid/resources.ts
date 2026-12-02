@@ -469,12 +469,12 @@ export async function shareWithAgent(
     },
   );
 
-  if (!hasAccessibleAcl(info)) return "no-control";
+  if (!hasAccessibleAcl(info)) return "unsupported";
 
   const existing = getResourceAcl(info);
   let acl = existing;
   if (acl === null) {
-    if (!hasFallbackAcl(info)) return "unsupported";
+    if (!hasFallbackAcl(info)) return "no-control";
     acl = createAclFromFallbackAcl(info);
   }
 
