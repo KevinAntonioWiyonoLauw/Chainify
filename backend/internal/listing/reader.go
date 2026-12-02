@@ -24,7 +24,8 @@ type Document struct {
 	// URL is the address the document was actually fetched from.
 	URL string `json:"url"`
 	// WebID is the cfy:ownerWebId declared inside the document, when present.
-	WebID string `json:"webId,omitempty"`
+	WebID         string `json:"webId,omitempty"`
+	PublisherName string `json:"publisherName,omitempty"`
 	// Name is the human title: business name for a profile, listing title otherwise.
 	Name string `json:"name"`
 	// Description is only carried for profiles; listings carry a summary instead.
@@ -97,6 +98,30 @@ func (r *Reader) Fetch(ctx context.Context, rawURL string) (*Document, error) {
 		return nil, errors.New("parse_failed")
 	}
 	return doc, nil
+}
+
+// FetchPublishedDocument reads only a row that the peer actually advertises. The
+// public index still supplies the safe summary when the full listing requires login.
+func (r *Reader) FetchPublishedDocument(ctx context.Context, indexURL, documentURL string) (*Document, error) {
+	peer := r.readPeer(ctx, indexURL)
+	if !peer.Reachable {
+		return nil, errors.New(peer.ErrorCode)
+	}
+	for _, entry := range peer.Entries {
+		if entry.URL != documentURL || entry.Kind == "profile" {
+			continue
+		}
+		doc := &Document{
+			URL: entry.URL, WebID: peer.WebID, PublisherName: peer.DisplayName,
+			Name: entry.Title, Category: entry.Category, Location: entry.Location,
+			Quantity: entry.Quantity, Unit: entry.Unit, Kind: entry.Kind, FetchedAt: peer.FetchedAt,
+		}
+		if more, err := r.Fetch(ctx, entry.URL); err == nil {
+			doc.Description = more.Description
+		}
+		return doc, nil
+	}
+	return nil, errors.New("document_not_found")
 }
 
 func (r *Reader) get(ctx context.Context, target *url.URL) ([]byte, string, error) {

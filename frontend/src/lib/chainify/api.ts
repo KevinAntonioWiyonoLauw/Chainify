@@ -232,8 +232,10 @@ export function verifyDocument(
 export function fetchListingDocument(
   url: string,
   signal?: AbortSignal,
+  indexUrl?: string,
 ): Promise<ListingDocumentResponse> {
   const params = new URLSearchParams({ url });
+  if (indexUrl) params.set("indexUrl", indexUrl);
   return request<ListingDocumentResponse>(
     `/api/listing/document?${params.toString()}`,
     signal,

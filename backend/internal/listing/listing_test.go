@@ -2,6 +2,7 @@ package listing
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -112,6 +113,31 @@ func TestDiscoveryPaginatesAfterFilteringAndSorting(t *testing.T) {
 	result = reader.Discover(context.Background(), req)
 	if result.Total != 1 || len(result.Entries) != 0 {
 		t.Fatalf("unexpected page past the end: %+v", result)
+	}
+}
+
+func TestFetchPublishedDocumentUsesOnlyAdvertisedSummaryAndOmitsPrice(t *testing.T) {
+	const index = "https://a.example/index.jsonld"
+	const document = "https://a.example/l/1.jsonld"
+	reader := newTestReader(t, map[string]string{index: peerIndex})
+	result, err := reader.FetchPublishedDocument(context.Background(), index, document)
+	if err != nil || result.Name != "Kopi Arabika" || result.WebID != "https://a.example/profile/card#me" {
+		t.Fatalf("public detail unavailable: %+v, %v", result, err)
+	}
+	if _, err := reader.FetchPublishedDocument(context.Background(), index, "https://a.example/private.jsonld"); err == nil {
+		t.Fatal("read a document outside the advertised index")
+	}
+	reader = newTestReader(t, map[string]string{
+		index:    peerIndex,
+		document: `{"@context":{"@vocab":"https://schema.org/"},"@id":"https://a.example/l/1.jsonld","name":"Kopi Arabika","description":"Kopi dari Lembang","price":"998877"}`,
+	})
+	result, err = reader.FetchPublishedDocument(context.Background(), index, document)
+	if err != nil || result.Description != "Kopi dari Lembang" {
+		t.Fatalf("expected the reduced public description: %+v, %v", result, err)
+	}
+	public, err := json.Marshal(result)
+	if err != nil || strings.Contains(string(public), "998877") {
+		t.Fatalf("public detail includes price: %s (%v)", public, err)
 	}
 }
 

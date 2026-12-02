@@ -5,7 +5,6 @@ import Link from "next/link";
 import { toast } from "sonner";
 import {
   Compass,
-  ExternalLink,
   MessageSquare,
   RefreshCw,
   Search,
@@ -522,7 +521,11 @@ export default function DiscoverPage() {
                 {result.entries.map((entry) => (
                   <Card key={entryKey(entry)} size="sm">
                     <CardHeader>
-                      <CardTitle>{entry.title}</CardTitle>
+                      <CardTitle>{entry.url && entry.kind !== "profile" ? (
+                        <Link href={{ pathname: `/discover/${encodeURIComponent(entry.url)}`, query: { indexUrl: entry.participant } }} className="hover:underline">
+                          {entry.title}
+                        </Link>
+                      ) : entry.title}</CardTitle>
                       <CardDescription>
                         {entry.category || "Tanpa kategori"}
                         {entry.location ? ` · ${entry.location}` : ""}
@@ -575,23 +578,6 @@ export default function DiscoverPage() {
                           <ShieldQuestion aria-hidden />
                           {reading === entry.url ? "Memeriksa…" : "Periksa"}
                         </Button>
-                        {entry.url && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            nativeButton={false}
-                            render={
-                              <a
-                                href={entry.url}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                              />
-                            }
-                          >
-                            Buka dokumen
-                            <ExternalLink aria-hidden />
-                          </Button>
-                        )}
                       </div>
                     </CardContent>
                   </Card>

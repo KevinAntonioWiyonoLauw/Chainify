@@ -165,6 +165,7 @@ export interface VerificationResponse {
 export interface ListingDocumentResponse {
   url: string;
   webId?: string;
+  publisherName?: string;
   name?: string;
   description?: string;
   category?: string;

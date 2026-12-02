@@ -118,7 +118,13 @@ func (s *Server) handleDocument(w http.ResponseWriter, r *http.Request) {
 			"Provide a document URL via the 'url' query parameter.", "")
 		return
 	}
-	document, err := s.listings.Fetch(r.Context(), target)
+	var document *listing.Document
+	var err error
+	if indexURL := strings.TrimSpace(r.URL.Query().Get("indexUrl")); indexURL != "" {
+		document, err = s.listings.FetchPublishedDocument(r.Context(), indexURL, target)
+	} else {
+		document, err = s.listings.Fetch(r.Context(), target)
+	}
 	if err != nil {
 		s.writeListingError(w, r, err)
 		return
@@ -150,6 +156,9 @@ func (s *Server) writeListingError(w http.ResponseWriter, r *http.Request, err e
 		code = reason[:idx]
 	}
 	switch code {
+	case "ssrf_blocked", "profile_too_large":
+		writeError(w, r, s.logger, http.StatusBadRequest, code, "Alamat atau dokumen ditolak oleh kebijakan node.", "")
+		return
 	case "document_not_found":
 		code = "webid_not_found"
 	case "document_forbidden":
