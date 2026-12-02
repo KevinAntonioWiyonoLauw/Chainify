@@ -14,6 +14,7 @@ export interface RfqPrefill {
   listingRef: string;
   /** The seller's WebID, taken from the public index's ownerWebId. */
   counterpartyWebId: string;
+  sellerName?: string;
   quantityNote?: string;
   subject?: string;
   body?: string;

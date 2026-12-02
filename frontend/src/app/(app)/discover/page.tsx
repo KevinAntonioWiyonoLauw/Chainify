@@ -191,6 +191,7 @@ export default function DiscoverPage() {
       listingTitle: entry.title,
       listingRef: entry.url,
       counterpartyWebId: sellerWebIdFor(entry),
+      sellerName: entry.peer || (entry.participant ? peerName(entry.participant) : undefined),
       subject: `Permintaan: ${entry.title}`,
       body: entry.quantity
         ? `Tertarik ${entry.quantity}${entry.unit ? " " + entry.unit : ""}. Mohon info harga dan ketersediaan.`

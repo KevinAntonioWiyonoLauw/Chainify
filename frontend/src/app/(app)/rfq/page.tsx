@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { takeRfqPrefill } from "@/lib/chainify/handoff";
+import { takeRfqPrefill, type RfqPrefill } from "@/lib/chainify/handoff";
 import {
   deleteRfq,
   deliverRfq,
@@ -59,6 +59,7 @@ interface Draft {
   role: RfqThread["role"];
   createdAt?: string;
   deliveries: RfqThread["deliveries"];
+  discovery?: RfqPrefill;
 }
 
 function emptyDraft(role: RfqThread["role"]): Draft {
@@ -171,6 +172,7 @@ export default function RfqPage() {
         counterpartyWebId: prefill.counterpartyWebId,
         listingRef: prefill.listingRef,
         listingTitle: prefill.listingTitle,
+        discovery: prefill,
       });
     });
   }, []);
@@ -186,7 +188,12 @@ export default function RfqPage() {
       });
       return;
     }
+    if (draft.discovery && !draft.counterpartyWebId) {
+      toast.error("WebID penjual belum tersedia di indeks publik.");
+      return;
+    }
     setBusy(true);
+    let saved = false;
     try {
       const input: RfqInput = {
         id: draft.id,
@@ -203,15 +210,29 @@ export default function RfqPage() {
         role: draft.role,
         createdAt: draft.createdAt,
       };
-      await saveRfq(ctx, input);
-      reload();
+      const thread = await saveRfq(ctx, input);
+      saved = true;
       setDraft(null);
-      toast.success("RFQ tersimpan di Pod Anda.", {
-        description: "Belum terkirim. Pakai tombol kirim di kartu untuk menyalinnya ke Pod lawan bicara.",
-      });
+      if (draft.discovery) {
+        const result = await deliverRfq(ctx, thread, thread.counterpartyWebId);
+        if (result.delivered) {
+          toast.success("RFQ diterima di inbox penjual.");
+        } else {
+          toast.warning("Draf tersimpan. Pengiriman belum berhasil.", {
+            description: result.delivery.detail,
+          });
+        }
+      } else {
+        toast.success("RFQ tersimpan di Pod Anda.", {
+          description: "Pakai tombol kirim di kartu untuk menyalinnya ke Pod lawan bicara.",
+        });
+      }
     } catch (cause) {
-      toast.error("RFQ gagal disimpan.", { description: errorText(cause) });
+      toast.error(saved ? "Draf tersimpan. Status pengiriman perlu diperiksa." : "RFQ gagal disimpan.", {
+        description: errorText(cause),
+      });
     } finally {
+      if (saved) reload();
       setBusy(false);
     }
   };
@@ -278,7 +299,7 @@ export default function RfqPage() {
             disabled={draft !== null}
           >
             <Send aria-hidden />
-            Thread baru
+            Thread baru (lanjutan)
           </Button>
         )}
       </div>
@@ -354,7 +375,7 @@ export default function RfqPage() {
               {draft && (
                 <Card>
                   <CardHeader>
-                    <CardTitle>{draft.id ? "Ubah thread" : "Thread baru"}</CardTitle>
+                    <CardTitle>{draft.id ? "Ubah thread" : draft.discovery ? "Tanya penjual" : "Thread baru (lanjutan)"}</CardTitle>
                     <CardDescription>
                       Salinan ini milik Pod Anda sebagai{" "}
                       {draft.role === "buyer" ? "pembeli" : "penjual"}.
@@ -393,6 +414,17 @@ export default function RfqPage() {
                       />
                     </div>
 
+                    {draft.discovery ? (
+                      <dl className="surface-quiet flex flex-col gap-2">
+                        <dt className="font-medium">Penjual</dt>
+                        <dd>{draft.discovery.sellerName}</dd>
+                        <dd className="break-all text-caption">{draft.counterpartyWebId}</dd>
+                        <dt className="font-medium">Listing terkait</dt>
+                        <dd>{draft.listingTitle}</dd>
+                        <dd className="break-all text-caption">{draft.listingRef}</dd>
+                      </dl>
+                    ) : (
+                    <>
                     <div className="grid gap-5 sm:grid-cols-2">
                       <div className="flex flex-col gap-2">
                         <Label htmlFor="rfq-counterparty">WebID lawan bicara</Label>
@@ -450,6 +482,8 @@ export default function RfqPage() {
                         />
                       </div>
                     </div>
+                    </>
+                    )}
 
                     <div className="grid gap-5 sm:grid-cols-2">
                       <div className="flex flex-col gap-2">
@@ -491,7 +525,9 @@ export default function RfqPage() {
 
                     <div className="action-rail">
                       <Button onClick={() => void onSave()} disabled={busy}>
-                        {busy ? "Menyimpan…" : "Simpan salinan"}
+                        {draft.discovery
+                          ? (busy ? "Mengirim…" : "Kirim ke penjual")
+                          : (busy ? "Menyimpan…" : "Simpan salinan")}
                       </Button>
                       <Button
                         variant="ghost"
