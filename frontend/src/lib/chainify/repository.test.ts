@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createPodFixture } from "@/lib/solid/__fixtures__/pod";
+import { getSession } from "@/lib/solid/session";
+import { resolveIdentity } from "./api";
+import { claimInboxEntry, deliverRfq, listRfq, preparePod, saveRfq } from "./repository";
+import { podPaths } from "./vocab";
+
+vi.mock("@/lib/solid/session", () => ({ getSession: vi.fn() }));
+vi.mock("./api", () => ({ resolveIdentity: vi.fn() }));
+
+const buyer = { storage: "https://buyer.example/", webId: "https://buyer.example/profile/card#me" };
+const seller = { storage: "https://seller.example/", webId: "https://seller.example/profile/card#me" };
+const buyerPaths = podPaths(buyer.storage);
+const sellerPaths = podPaths(seller.storage);
+
+let pod: ReturnType<typeof createPodFixture>;
+
+beforeEach(() => {
+  pod = createPodFixture();
+  vi.mocked(getSession).mockReturnValue({ fetch: pod.fetch } as ReturnType<typeof getSession>);
+  vi.mocked(resolveIdentity).mockReset();
+  vi.mocked(resolveIdentity).mockResolvedValue({
+    webId: seller.webId, storage: [seller.storage], resolvedAt: "", sourceContentType: "text/turtle",
+  });
+});
+
+async function createDraft() {
+  return saveRfq(buyer, {
+    id: "kopi",
+    subject: "Kopi",
+    body: "Mohon penawaran",
+    quantityNote: "1 kg",
+    counterOffer: "",
+    status: "draft",
+    counterpartyWebId: seller.webId,
+    listingRef: "https://seller.example/chainify/listings/kopi.jsonld",
+    listingTitle: "Kopi",
+    agreedTerms: "",
+    deliveries: [],
+    role: "buyer",
+  });
+}
+
+describe("Pod repository", () => {
+  it("prepares the same Pod twice and confirms an existing public container with GET", async () => {
+    await expect(preparePod(buyer.storage)).resolves.toEqual(buyerPaths);
+    pod.requests.length = 0;
+    await expect(preparePod(buyer.storage)).resolves.toEqual(buyerPaths);
+    expect(pod.requests).toContainEqual({ method: "GET", url: buyerPaths.publicDir });
+    pod.setAuthenticated(false);
+    await expect(preparePod(buyer.storage)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it.each([205, 401, 403])("records the actual delivery result for HTTP %s", async (status) => {
+    const thread = await createDraft();
+    const destination = `${sellerPaths.inbox}${thread.id}.jsonld`;
+    if (status !== 205) pod.putErrors.set(destination, status);
+    const result = await deliverRfq(buyer, thread, seller.webId);
+    expect(result).toMatchObject({
+      delivered: status === 205, delivery: { ok: status === 205, target: destination },
+    });
+    expect(pod.documents.has(destination)).toBe(status === 205);
+    const saved = await listRfq(buyer, "buyer");
+    expect(saved.threads[0].deliveries).toEqual([result.delivery]);
+  });
+
+  it("reports a recipient with no storage before attempting delivery", async () => {
+    const thread = await createDraft();
+    vi.mocked(resolveIdentity).mockResolvedValueOnce({
+      webId: seller.webId, storage: [], resolvedAt: "", sourceContentType: "text/turtle",
+    });
+    pod.requests.length = 0;
+    await expect(deliverRfq(buyer, thread, seller.webId)).resolves.toMatchObject({
+      delivered: false, delivery: { ok: false, target: seller.webId },
+    });
+    expect(pod.requests).toEqual([]);
+  });
+
+  it("writes the claimed document before provisioning and retains it if provisioning fails", async () => {
+    const thread = await createDraft();
+    const sourceUrl = `${sellerPaths.inbox}${thread.id}.jsonld`;
+    const destination = `${sellerPaths.rfq}${thread.id}.jsonld`;
+    pod.putErrors.set(sellerPaths.chainify, 403);
+    pod.requests.length = 0;
+    const claimed = await claimInboxEntry(seller, { id: thread.id, thread, sourceUrl, claimed: false });
+    expect(pod.requests[0]).toEqual({ method: "PUT", url: destination });
+    expect(pod.requests).toContainEqual({ method: "PUT", url: sellerPaths.chainify });
+    expect(claimed.sourceUrl).toBe(destination);
+    expect(pod.documents.has(destination)).toBe(true);
+  });
+});
