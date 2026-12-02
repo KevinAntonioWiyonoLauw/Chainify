@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { rateLimitProxyHeaders } from "@/lib/chainify/proxy-rate-limit";
 
 /**
  * Bridges `/api/*` to the Chainify node.
@@ -24,13 +25,20 @@ async function proxy(request: NextRequest, context: { params: Promise<{ rest: st
   }
 
   const { rest } = await context.params;
-  const target = `${upstreamBase()}/api/${rest.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
+  const apiPath = `/api/${rest.map(encodeURIComponent).join("/")}`;
+  const target = `${upstreamBase()}${apiPath}${request.nextUrl.search}`;
 
   const init: RequestInit = {
     method: request.method,
     headers: {
       Accept: request.headers.get("accept") ?? "application/json",
       "Content-Type": request.headers.get("content-type") ?? "application/json",
+      ...rateLimitProxyHeaders(
+        request,
+        apiPath,
+        process.env.DISCOVERY_PROXY_SECRET?.trim() ?? "",
+        process.env.CHAINIFY_TRUST_PROXY_IP === "true",
+      ),
     },
     cache: "no-store",
   };
@@ -51,11 +59,13 @@ async function proxy(request: NextRequest, context: { params: Promise<{ rest: st
 
   // The body is passed through verbatim: the node already owns its error envelope, and
   // reshaping it here would let the two disagree.
+  const retryAfter = upstream.headers.get("retry-after");
   return new Response(await upstream.text(), {
     status: upstream.status,
     headers: {
       "Content-Type": upstream.headers.get("content-type") ?? "application/json",
       "Cache-Control": "no-store",
+      ...(retryAfter ? { "Retry-After": retryAfter } : {}),
     },
   });
 }

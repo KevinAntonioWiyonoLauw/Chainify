@@ -102,7 +102,9 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `WEBID_FETCH_ALLOWLIST` | Public provider suffixes | Exact hosts/host:ports or dot-prefixed domain suffixes for outbound WebID and Pod requests |
 | `DISCOVERY_PARTICIPANTS` | *(empty)* | Comma-separated public index URLs merged with the participant registry for discovery |
 | `DISCOVERY_MAX_PARTICIPANTS` | `24` | Maximum indexes read per discovery query, up to 256 |
-| `DISCOVERY_RATE_LIMIT_PER_MINUTE` | `30` | Shared discovery and registration request limit per connecting IP. Clients using the same API proxy share its quota |
+| `DISCOVERY_RATE_LIMIT_PER_MINUTE` | `30` | Shared request limit for discovery and registration, per client IP |
+| `DISCOVERY_PROXY_SECRET` | *(empty)* | Server-only signing secret, at least 32 bytes, shared by the frontend and API at runtime |
+| `CHAINIFY_TRUST_PROXY_IP` | `false` | Set on the frontend when its ingress overwrites `X-Real-IP` |
 | `REGISTRY_FILE` | `data/registry.json` | File containing registered public index URLs. Production Compose uses the persistent `registry` volume |
 | `FETCH_TIMEOUT_MS` | `8000` | Outbound WebID/Pod request timeout |
 | `MAX_PROFILE_BYTES` | `1048576` | Maximum profile document size |
@@ -111,6 +113,17 @@ Browser API calls are same-origin. `frontend/next.config.ts` rewrites `/healthz`
 | `NEXT_PUBLIC_APP_URL` | `https://localhost:13000` | Public web origin |
 
 Set production origins, allowlist entries, and public URLs explicitly; do not use a wildcard CORS origin.
+
+### Per-client rate limits on Railway
+
+For a frontend reached through [Railway's public HTTP edge](https://docs.railway.com/networking/public-networking/specs-and-limits),
+generate a secret with `openssl rand -hex 32` and set the same `DISCOVERY_PROXY_SECRET`
+on the frontend and API services. Set `CHAINIFY_TRUST_PROXY_IP=true` on the frontend.
+Use the public HTTP edge for frontend traffic and keep any private callers to that
+frontend trusted. Use private networking for the frontend-to-API hop where possible.
+Set the secret as a runtime variable and keep it out of `NEXT_PUBLIC_*` variables.
+The Go API falls back to the socket address when it does not receive a valid signed
+client IP. In that mode clients sharing a proxy also share its quota.
 
 ## Current limitations
 

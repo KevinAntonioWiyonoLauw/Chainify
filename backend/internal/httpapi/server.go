@@ -113,6 +113,7 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 		"maxProfileBytes":             s.cfg.MaxProfileBytes,
 		"maxParticipants":             s.cfg.DiscoveryMaxParticipants,
 		"discoveryRateLimitPerMinute": s.cfg.DiscoveryRateLimit,
+		"discoveryProxyRateLimit":     len(s.cfg.DiscoveryProxySecret) >= 32,
 		"discoveryDirectory":          s.discoveryDirectory(),
 		"authoritativeStore":          "solid-pod",
 		"notes": []string{

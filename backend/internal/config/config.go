@@ -1,7 +1,7 @@
 // Package config loads the Chainify API service configuration from the environment.
 //
-// Only non-secret values live here. The service is stateless: it holds no session
-// tokens, no Pod data, and no business catalog. Everything it needs arrives per request.
+// The service holds no session tokens, Pod data, or business catalog. The optional
+// proxy signing key is loaded at startup and is never returned in API responses.
 package config
 
 import (
@@ -43,6 +43,7 @@ type Config struct {
 	DiscoveryParticipants    []string
 	DiscoveryMaxParticipants int
 	DiscoveryRateLimit       int
+	DiscoveryProxySecret     string
 
 	// RegistryFile stores only public index addresses.
 	RegistryFile string
@@ -69,6 +70,7 @@ func Load() (Config, error) {
 		DiscoveryParticipants:    splitList(os.Getenv("DISCOVERY_PARTICIPANTS")),
 		DiscoveryMaxParticipants: envInt("DISCOVERY_MAX_PARTICIPANTS", DefaultDiscoveryMaxParticipants),
 		DiscoveryRateLimit:       envInt("DISCOVERY_RATE_LIMIT_PER_MINUTE", DefaultDiscoveryRateLimit),
+		DiscoveryProxySecret:     strings.TrimSpace(os.Getenv("DISCOVERY_PROXY_SECRET")),
 		RegistryFile:             envOr("REGISTRY_FILE", "data/registry.json"),
 
 		LogLevel: strings.ToLower(envOr("LOG_LEVEL", "info")),
@@ -99,6 +101,9 @@ func Load() (Config, error) {
 	}
 	if cfg.DiscoveryRateLimit < 1 {
 		return Config{}, fmt.Errorf("DISCOVERY_RATE_LIMIT_PER_MINUTE must be positive")
+	}
+	if cfg.DiscoveryProxySecret != "" && len(cfg.DiscoveryProxySecret) < 32 {
+		return Config{}, fmt.Errorf("DISCOVERY_PROXY_SECRET must be at least 32 bytes")
 	}
 	return cfg, nil
 }

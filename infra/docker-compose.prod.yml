@@ -19,6 +19,7 @@ services:
       DISCOVERY_PARTICIPANTS: "${DISCOVERY_PARTICIPANTS:-}"
       DISCOVERY_MAX_PARTICIPANTS: "${DISCOVERY_MAX_PARTICIPANTS:-24}"
       DISCOVERY_RATE_LIMIT_PER_MINUTE: "${DISCOVERY_RATE_LIMIT_PER_MINUTE:-30}"
+      DISCOVERY_PROXY_SECRET: "${DISCOVERY_PROXY_SECRET:-}"
       REGISTRY_FILE: "/var/lib/chainify/registry.json"
       FETCH_TIMEOUT_MS: "${FETCH_TIMEOUT_MS:-8000}"
       MAX_PROFILE_BYTES: "${MAX_PROFILE_BYTES:-1048576}"
@@ -43,6 +44,9 @@ services:
         NEXT_PUBLIC_API_BASE_URL: "${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080}"
         NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-http://localhost:3000}"
     restart: unless-stopped
+    environment:
+      DISCOVERY_PROXY_SECRET: "${DISCOVERY_PROXY_SECRET:-}"
+      CHAINIFY_TRUST_PROXY_IP: "${CHAINIFY_TRUST_PROXY_IP:-false}"
     read_only: true
     tmpfs:
       - /tmp
